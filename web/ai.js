@@ -129,17 +129,60 @@
     return frames;
   }
 
+  // ---- clean-up so the figure moves as one connected, grounded body ----
+  const GROUND = 372, LEG = { thigh: 56, shin: 54, foot: 20 };
+  function lowestLegPoint(q) {
+    let low = -1e9;
+    for (const s of ['L', 'R']) {
+      const g1 = q.r.hips + q.r['thigh' + s], g2 = g1 + q.r['shin' + s], g3 = g2 + q.r['foot' + s];
+      const knee = q.y + LEG.thigh * Math.sin(g1), ankle = knee + LEG.shin * Math.sin(g2), toe = ankle + LEG.foot * Math.sin(g3);
+      low = Math.max(low, knee, ankle, toe);
+    }
+    return low;
+  }
+  // Light temporal smoothing: removes frame-to-frame shaking without changing the action.
+  function smoothFrames(fr, passes = 1) {
+    for (let p = 0; p < passes; p++) {
+      const src = fr.map(q => ({ x: q.x, y: q.y, r: { ...q.r } }));
+      for (let i = 1; i < fr.length - 1; i++) {
+        const a = src[i - 1], b = src[i], c = src[i + 1];
+        fr[i].x = (a.x + 2 * b.x + c.x) / 4; fr[i].y = (a.y + 2 * b.y + c.y) / 4;
+        for (const k of BONES) fr[i].r[k] = b.r[k] + (wrap(a.r[k] - b.r[k]) + wrap(c.r[k] - b.r[k])) / 4;
+      }
+    }
+    return fr;
+  }
+  // Feet never sink into the floor, and feet that are almost on it are put on it.
+  function groundFrames(fr) {
+    for (const q of fr) { const gap = GROUND - lowestLegPoint(q); if (gap < 6) q.y += gap; }
+    return fr;
+  }
+  // Joins two actions with a short blend instead of a jump from one pose to the next.
+  function blendInto(out, clip, n) {
+    n = Math.min(n, out.length, clip.length);
+    const tail = out.splice(out.length - n, n);
+    for (let i = 0; i < n; i++) {
+      const w = smooth((i + 1) / (n + 1)), a = tail[i], b = clip[i], r = {};
+      for (const k of BONES) r[k] = a.r[k] + wrap(b.r[k] - a.r[k]) * w;
+      out.push({ x: a.x + (b.x - a.x) * w, y: a.y + (b.y - a.y) * w, r });
+    }
+    for (let i = n; i < clip.length; i++) out.push(clip[i]);
+  }
+
   function generate(prompt, opts = {}) {
     const parts = parse(prompt);
     if (!parts.length) return { frames: [], fps: W.fps, parts, error: 'Try words like: ' + LABELS.join(', ') + ' (plus fast, slow, big, small).' };
     const rnd = mulberry(opts.seed ?? (Math.random() * 2 ** 31) | 0);
-    const frames = []; let x = opts.x ?? 220;
+    let frames = [];
     for (const p of parts) {
-      const clip = decodeClip(p.label, p.speed, p.amount, rnd, opts.temperature ?? 0.8);
+      const clip = smoothFrames(decodeClip(p.label, p.speed, p.amount, rnd, opts.temperature ?? 0.8));
+      // continue from where the previous action ended (5 frames of overlap are blended)
+      const x = frames.length ? frames[frames.length - Math.min(5, frames.length)].x : (opts.x ?? 220);
       const shift = x - clip[0].x;
-      for (const q of clip) frames.push({ x: q.x + shift, y: q.y, r: q.r });
-      x = frames[frames.length - 1].x;
+      const moved = clip.map(q => ({ x: q.x + shift, y: q.y, r: q.r }));
+      if (frames.length) blendInto(frames, moved, 5); else frames = moved;
     }
+    frames = groundFrames(smoothFrames(frames, 1));
     return { frames, fps: W.fps, parts };
   }
 
