@@ -1,8 +1,8 @@
 // Update check: runs every time the app starts (Windows, Android, iPhone; not in a plain browser).
-// It asks GitHub for the latest release of Maqrato60/animator and compares its tag (v0.1.N)
+// It asks GitHub for the latest release of Maqrato60/Animator- and compares its tag (v0.1.N)
 // with window.ANIMATOR_VERSION from version.js, which CI writes on every build.
 {
-  const REPO = 'Maqrato60/animator';
+  const REPO = 'Maqrato60/Animator-';
   const current = window.ANIMATOR_VERSION || '0.0.0';
   const cap = window.Capacitor;
   const platform = window.AnimatorDesktop ? 'windows' : cap?.isNativePlatform?.() ? cap.getPlatform() : 'web';

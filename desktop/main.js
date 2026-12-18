@@ -8,7 +8,7 @@ const { spawn } = require('child_process');
 // Squirrel installer events (install, update, uninstall): create or remove shortcuts, then exit.
 if (require('electron-squirrel-startup')) app.quit();
 
-const RELEASES = 'https://github.com/Maqrato60/animator/releases/';
+const RELEASES = 'https://github.com/Maqrato60/Animator-/releases/';
 let win;
 
 function createWindow() {

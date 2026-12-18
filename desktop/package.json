@@ -40,7 +40,7 @@
     "squirrelWindows": {
       "artifactName": "Animator-Setup.${ext}",
       "loadingGif": "build/install.gif",
-      "iconUrl": "https://raw.githubusercontent.com/Maqrato60/animator/main/desktop/build/icon.ico",
+      "iconUrl": "https://raw.githubusercontent.com/Maqrato60/Animator-/main/desktop/build/icon.ico",
       "useAppIdAsId": false
     }
   },
