@@ -152,7 +152,7 @@ function drawFigure(ctx, p, pose, tint) {
         ctx.arc(cx, cy, b.w / 2 + (pass ? 0 : 2.5), 0, TAU);
         ctx.fillStyle = pass ? (tint || b.color) : (tint || C.line); ctx.fill();
         if (pass && !tint) { // a simple face that shows which way the head points
-          const fx = cx + Math.cos(w.a + PI / 2) * -9, fy = cy + Math.sin(w.a + PI / 2) * -9;
+          const fx = cx + Math.cos(w.a + PI / 2) * 9, fy = cy + Math.sin(w.a + PI / 2) * 9;
           ctx.beginPath(); ctx.arc(fx + Math.cos(w.a) * 4, fy + Math.sin(w.a) * 4, 3, 0, TAU); ctx.fillStyle = C.line; ctx.fill();
         }
       } else if (b.kind === 'dot') {
