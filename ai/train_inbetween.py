@@ -84,7 +84,7 @@ def sample(clips, n, rng):
 
 
 class Net(nn.Module):
-    def __init__(self, h=256):
+    def __init__(self, h=384):
         super().__init__()
         self.l = nn.ModuleList([nn.Linear(N_IN, h), nn.Linear(h, h), nn.Linear(h, h), nn.Linear(h, N_OUT)])
 

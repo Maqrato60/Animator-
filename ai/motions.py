@@ -221,6 +221,67 @@ def gen(label, t, rng, speed=1.0, amount=1.0, canonical=False):
     return A, dx, lift
 
 
+def lag(A, t, bones, hz):
+    """Overlapping action: a child bone's world angle follows its target with a
+    critically damped spring, so forearms and the head trail behind the body."""
+    if len(t) < 3:
+        return A
+    dt = float(t[1] - t[0])
+    w = 2 * PI * hz
+    par = {'foreL': ['hips', 'spine', 'armL'], 'foreR': ['hips', 'spine', 'armR'],
+           'neck': ['hips', 'spine'], 'head': ['hips', 'spine', 'neck'],
+           'footL': ['hips', 'thighL', 'shinL'], 'footR': ['hips', 'thighR', 'shinR']}
+    for b in bones:
+        pg = sum(A[:, IDX[q]] for q in par[b])
+        target = pg + A[:, IDX[b]]
+        g, v = target[0], 0.0
+        out = np.empty_like(target)
+        for i in range(len(t)):
+            # semi-implicit Euler with a few substeps for stability at low fps
+            n = max(1, int(np.ceil(dt * w / 0.5)))
+            h = dt / n
+            for _ in range(n):
+                v += h * (w * w * (target[i] - g) - 2 * w * v)
+                g += h * v
+            out[i] = g
+        A[:, IDX[b]] = out - pg
+    return A
+
+
+def leg_points(A):
+    """Ankle and toe positions relative to the root, [T, 4, 2] (L ankle, L toe, R ankle, R toe)."""
+    h = A[:, IDX['hips']]
+    pts = []
+    for s in 'LR':
+        g1 = h + A[:, IDX['thigh' + s]]; g2 = g1 + A[:, IDX['shin' + s]]; g3 = g2 + A[:, IDX['foot' + s]]
+        kx, ky = LEN['thigh'] * np.cos(g1), LEN['thigh'] * np.sin(g1)
+        ax, ay = kx + LEN['shin'] * np.cos(g2), ky + LEN['shin'] * np.sin(g2)
+        tx, ty = ax + LEN['foot'] * np.cos(g3), ay + LEN['foot'] * np.sin(g3)
+        pts += [np.stack([ax, ay], 1), np.stack([tx, ty], 1)]
+    return np.stack(pts, 1)
+
+
+def foot_lock_x(A, y, x_nominal, momentum=True, tol=2.5):
+    """Root x such that any foot point touching the ground does not slide.
+    In the air the body keeps its velocity (or follows the nominal path)."""
+    P = leg_points(A)
+    wy = P[:, :, 1] + y[:, None]
+    contact = wy >= GROUND - tol
+    x = np.empty(len(A)); x[0] = x_nominal[0]
+    v = 0.0
+    for i in range(1, len(A)):
+        both = contact[i] & contact[i - 1]
+        if both.any():
+            step = (P[i - 1, both, 0] - P[i, both, 0]).mean()
+            v = step
+        elif momentum and contact[:i].any():
+            step = v
+        else:
+            step = x_nominal[i] - x_nominal[i - 1]
+        x[i] = x[i - 1] + step
+    return x
+
+
 def ground_y(A):
     """Root y so the lowest leg point touches the ground."""
     h = A[:, IDX['hips']]
@@ -242,6 +303,9 @@ def clip(label, fps, seconds, rng, speed=None, amount=None, x0=None, canonical=F
     amount = amount if amount is not None else float(rng.uniform(0.7, 1.25))
     t = np.arange(int(round(fps * seconds))) / fps
     A, dx, lift = gen(label, t, rng, speed, amount, canonical)
+    A = lag(A, t, ['foreL', 'foreR', 'head'], hz=rng.uniform(2.2, 3.5))
+    A = lag(A, t, ['neck'], hz=rng.uniform(3.5, 5.0))
     y = ground_y(A) - lift
-    x = (x0 if x0 is not None else rng.uniform(120, 320)) + dx
+    x0 = x0 if x0 is not None else rng.uniform(120, 320)
+    x = foot_lock_x(A, y, x0 + dx, momentum=label not in ('jump', 'cheer', 'bow'))
     return np.concatenate([x[:, None], y[:, None], A], 1).astype(np.float32), speed, amount

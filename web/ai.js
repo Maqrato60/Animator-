@@ -157,6 +157,29 @@
     for (const q of fr) { const gap = GROUND - lowestLegPoint(q); if (gap < 6) q.y += gap; }
     return fr;
   }
+  // Feet that touch the floor stay where they are (no ice-skating); in the air the
+  // body follows the model's own path.
+  function legPoints(q) {
+    const out = [];
+    for (const s of ['L', 'R']) {
+      const g1 = q.r.hips + q.r['thigh' + s], g2 = g1 + q.r['shin' + s], g3 = g2 + q.r['foot' + s];
+      const ax = LEG.thigh * Math.cos(g1) + LEG.shin * Math.cos(g2), ay = LEG.thigh * Math.sin(g1) + LEG.shin * Math.sin(g2);
+      out.push([ax, ay], [ax + LEG.foot * Math.cos(g3), ay + LEG.foot * Math.sin(g3)]);
+    }
+    return out;
+  }
+  function lockFeet(fr, tol = 2.5) {
+    const P = fr.map(legPoints), xs = fr.map(q => q.x);
+    for (let i = 1; i < fr.length; i++) {
+      let sum = 0, n = 0;
+      for (let k = 0; k < 4; k++) {
+        if (P[i][k][1] + fr[i].y >= GROUND - tol && P[i - 1][k][1] + fr[i - 1].y >= GROUND - tol) { sum += P[i - 1][k][0] - P[i][k][0]; n++; }
+      }
+      const step = n ? sum / n : xs[i] - xs[i - 1];
+      fr[i].x = fr[i - 1].x + step;
+    }
+    return fr;
+  }
   // Joins two actions with a short blend instead of a jump from one pose to the next.
   function blendInto(out, clip, n) {
     n = Math.min(n, out.length, clip.length);
@@ -182,7 +205,7 @@
       const moved = clip.map(q => ({ x: q.x + shift, y: q.y, r: q.r }));
       if (frames.length) blendInto(frames, moved, 5); else frames = moved;
     }
-    frames = groundFrames(smoothFrames(frames, 1));
+    frames = lockFeet(groundFrames(smoothFrames(frames, 1)));
     return { frames, fps: W.fps, parts };
   }
 
