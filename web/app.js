@@ -827,9 +827,9 @@ function openAI() {
 function readScene(text) {
   let sc = null;
   try { if (window.AnimatorSceneAI) sc = window.AnimatorSceneAI.parse(text); } catch (e) { console.warn('Scene AI failed', e); }
-  if (!sc || (!sc.objects?.length && !sc.background)) sc = OB().readSentence(text);
+  if (!sc) sc = OB().readSentence(text);      // the trained model is missing: simple word reader
   const ai = window.Animator.ai;
-  if (!sc.objects?.length && !sc.background && ai) {      // plain move words for the character ("walk then jump")
+  if (!sc.objects?.length && !sc.background && !sc.unknown?.length && ai) {      // plain move words for the character ("walk then jump")
     const parts = ai.parse(aiWords(text));
     if (parts.length) sc = { background: null, unknown: [], objects: [{ kind: 'character', motions: parts.map(p => ({ type: p.label, speed: p.speed > 1 ? 'fast' : p.speed < 1 ? 'slow' : 'normal' })) }] };
   }
@@ -839,7 +839,7 @@ function readScene(text) {
 function runAI() {
   const text = $('aiPrompt').value.trim(); if (!text) return;
   const sc = readScene(text);
-  if (!sc.objects?.length && !sc.background) { msg(t('aiNone2')); return; }
+  if (!sc.objects?.length && !sc.background) { msg(sc.unknown?.length ? t('aiUnknown', { w: sc.unknown.join(', ') }) + ' ' + t('aiNone2') : t('aiNone2')); return; }
   const r = buildScene(sc, aiMode === 'add');
   if (r === 'long') { msg(t('aiLong')); return; }
   closeSheet(); play();
