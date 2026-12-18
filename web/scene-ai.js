@@ -115,7 +115,19 @@
     const sig = U.map((u, i) => i).filter(i => U[i].tag !== 'O');
     const prevSig = i => { const k = sig.indexOf(i); return k > 0 ? U[sig[k - 1]] : null; };
     const nextSig = i => { const k = sig.indexOf(i); return k >= 0 && k < sig.length - 1 ? U[sig[k + 1]] : null; };
-    const nextNonMod = i => { let k = sig.indexOf(i) + 1; while (k < sig.length && MODS.test(U[sig[k]].tag)) k++; return k < sig.length ? U[sig[k]] : null; };
+    // "a bouncing ball", "skaczaca pilka": a motion right before an object (only filler,
+    // modifiers or adjectives in between, no "and") describes that object
+    const CONJ = new Set(['i', 'a', 'oraz', 'and', 'plus', 'et', 'und', 'sowie', 'ale', 'but', 'mais', 'aber']);
+    const leadsIntoObject = i => {
+      for (let k = i + 1; k < U.length; k++) {
+        const t = U[k].tag;
+        if (t.startsWith('OBJ_')) return true;
+        if (t === 'O') { if (U[k].words.some(w => CONJ.has(normalize(w)))) return false; continue; }
+        if (MODS.test(t) || t.startsWith('COL_') || t.startsWith('SIZE_')) continue;
+        return false;
+      }
+      return false;
+    };
     const isBg = u => u && (u.tag === 'BGW' || u.tag.startsWith('BG_'));
 
     const objects = [], unknown = [];
@@ -162,8 +174,7 @@
         if (cur && cur.kind === 'text') cur.text = cur.text ? cur.text + ' ' + txt : txt; else newObj('text').text = txt;
       } else if (t.startsWith('MOT_')) {
         const m = { type: val }; apply(m, pendMods); pendMods = {};
-        const p = prevSig(i), n = nextNonMod(i);
-        if (!cur || (n && n.tag.startsWith('OBJ_') && !(p && p.tag.startsWith('OBJ_')))) pendMotions.push(m);
+        if (!cur || leadsIntoObject(i)) pendMotions.push(m);
         else cur.motions.push(m);
         lastMotion = m;
       } else if (t.startsWith('DIR_')) modify('dir', val);
@@ -175,7 +186,8 @@
     }
     if (pendMotions.length) {
       if (cur) cur.motions.push(...pendMotions);
-      else newObj(pendMotions.some(m => HUMAN.has(m.type)) ? 'character' : 'ball');
+      // an unknown thing ("a dragon flies") is reported, not swapped for a ball
+      else if (!unknown.length) newObj(pendMotions.some(m => HUMAN.has(m.type)) ? 'character' : 'ball');
     }
     if (bg || bgColor) {
       bg = bg || { kind: null };

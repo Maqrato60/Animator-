@@ -95,7 +95,7 @@ MOTIONS = {
                'fr': ['*rebondit', '*rebondir', '*rebondissante', '*rebondissant', '*rebondissent'], 'de': ['*hupft', '*huepft', '*prallt ab', '*abprallen', '*huepfend', '*springt auf und ab', '*titscht']},
     'move': {'pl': ['*porusza sie', '*przesuwa sie', '*jedzie', '*rusza sie', '*sunie', '*przemieszcza sie', '*jada', '*jezdzi', '*przejezdza', '*przesun'],
              'en': ['*moves', '*move', '*moving', '*slides', '*drives', '*goes', '*travels', '*driving', '*slide'],
-             'fr': ['*bouge', '*se *deplace', '*glisse', '*avance', '*roule vite'], 'de': ['*bewegt sich', '*faehrt', '*gleitet', '*fahrt', '*rutscht']},
+             'fr': ['*bouge', '*se *deplace', '*glisse', '*avance'], 'de': ['*bewegt sich', '*faehrt', '*gleitet', '*fahrt', '*rutscht']},
     'fall': {'pl': ['*spada', '*spadajaca', '*spadajacy', '*upada', '*opada', '*spadnie', '*spadaja', '*leci w *dol'],
              'en': ['*falls', '*fall', '*falling', '*drops', '*drop', '*falls down'], 'fr': ['*tombe', '*tomber', '*tombant', '*tombent', '*chute'], 'de': ['*faellt', '*fallen', '*fallend', '*stuerzt']},
     'jump': {'pl': ['*skacze', '*skakac', '*skaczacy', '*skaczaca', '*podskakuje', '*skok', '*skoczy', '*skacz', '*wyskakuje', '*skocz'],

@@ -55,9 +55,12 @@ if __name__ == '__main__':
     gen = Gen(0); tgen = Gen(999)
     Xt, Yt, Mt = encode([tgen.sentence() for _ in range(3000)])
     net = Tagger()
+    lr = 3e-3
+    if len(sys.argv) > 2:  # fine-tune from a checkpoint
+        net.load_state_dict(torch.load(sys.argv[2])); lr = 5e-4
     print(sum(p.numel() for p in net.parameters()), 'params')
-    opt = torch.optim.AdamW(net.parameters(), 3e-3, weight_decay=1e-5)
-    sched = torch.optim.lr_scheduler.OneCycleLR(opt, 3e-3, total_steps=steps, pct_start=0.05)
+    opt = torch.optim.AdamW(net.parameters(), lr, weight_decay=1e-5)
+    sched = torch.optim.lr_scheduler.OneCycleLR(opt, lr, total_steps=steps, pct_start=0.05)
     t0 = time.time()
     for step in range(steps):
         X, Y, M = encode([gen.sentence() for _ in range(128)])
