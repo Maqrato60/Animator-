@@ -31,7 +31,8 @@ def run(layers, x):
 
 
 if __name__ == '__main__':
-    k, G = Bank(sys.argv[1], 'cpu').sample(50000, torch.Generator().manual_seed(7), flip=False)
+    path, _, label = sys.argv[1].partition('#')      # clips.npz#run = only the clips of one action
+    k, G = Bank(path, 'cpu', label=label or None).sample(50000, torch.Generator().manual_seed(7), flip=False)
     A, B, t, gap = k[0], k[1], k[8], k[9]
     Bs = base(A, B, smooth(t))
     P = {'linear': base(A, B, t), 'smooth': Bs}

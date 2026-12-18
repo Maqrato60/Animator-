@@ -40,7 +40,9 @@ ODD = ('backward|sideway|side ?step|crouch|sneak|creep|mummy|zombie|frankenstein
        'sexy|lady|old man|strong man|gangly|teen|depress|sad|scare|excite|ghetto|lavish|pigeon|leg|arm|hand|hip|shak|'
        'swing|swagger|knee|slump|joy|happy|lavish|stomach|careful|cool|hobble|whistl|wait|exact|object|obstacle|around')
 PLAIN = [  # (label, pattern that must match, pattern that must not)
-    ('walk', r'walk|stroll', ODD), ('run', r'\brun|jog|^run', ODD + '|drunk'),
+    ('walk', r'walk|stroll', ODD), # runs in a curve or with a stop are fine: windows that turn or stand still are dropped later
+    ('run', r'\brun|jog', r'backward|sideway|side ?step|crouch|sneak|drunk|cross leg|pick|carry|over|under|duck|dribble|'
+                          r'\bball|jump|roll|walk|dive|leap|hurt|stumble|,|;|\band\b'),
     ('jump', r'jump|\bhop|leap', r'start|box|jack|kick|shot|twist|turn|spin|sideway|hopscotch|run|walk|,|;|basketball|rope|back|degree|180|360|90'),
     ('wave', r'\bwav(e|ing)\b', r',|;|traffic'), ('kick', r'kick', r'stumble|hand|punch|flip|spin|,|;'),
     ('punch', r'punch|boxing|strike', r'kick|,|;|walk'), ('squat', r'squat', r',|;|walk'),

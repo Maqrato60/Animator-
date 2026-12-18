@@ -10,7 +10,7 @@ Feature layout must match inbetween() in web/ai.js exactly.
 import argparse, time
 import numpy as np
 import torch, torch.nn as nn
-from motions import BONES, IDX, REST_VEC
+from motions import BONES, GROUND, IDX, LABELS, REST_VEC
 
 PI = np.pi
 N_IN, N_OUT = 69, 16
@@ -70,11 +70,20 @@ def apply(Bs, r):
 class Bank:
     """Clips [n, T, 16] with their true lengths, on the training device."""
 
-    def __init__(self, path, dev):
+    def __init__(self, path, dev, by_motion=False, label=None):
         d = np.load(path)
+        if label:
+            m = d['labels'] == LABELS.index(label); d = {k: d[k][m] for k in d.files}
         self.clips = torch.tensor(d['clips'], dtype=torch.float32, device=dev)
         n = len(self.clips)
         self.len = torch.tensor(d['len'] if 'len' in d else np.full(n, self.clips.shape[1]), device=dev)
+        # Most of a recording is calm. Windows are drawn in proportion to how much happens in them.
+        self.weight = None
+        if by_motion:
+            v = (self.clips[:, 1:, 2:] - self.clips[:, :-1, 2:]).norm(dim=-1).sum(1) / self.len
+            self.weight = 0.3 + (v / v.median()).clamp(max=4)
+            if 'labels' in d:
+                self.weight[torch.tensor(d['labels'] == LABELS.index('run'), device=dev)] *= 6
 
     def sample(self, n, g, flip=True):
         """Random key layouts at 24, 12 or 8 fps -> (A, B, P, N, hasP, hasN, tP, tN, t, gap), true pose."""
@@ -86,7 +95,7 @@ class Bank:
             m = 2 * n
             s = torch.tensor([1, 2, 3], device=dev)[torch.multinomial(torch.tensor([.3, .45, .25], device=dev), m, True, generator=g)]
             gap, gp, gn = R(2, 17, m), R(2, 17, m) * (U(m) > 0.2), R(2, 17, m) * (U(m) > 0.2)
-            ci = R(0, len(self.clips), m)
+            ci = R(0, len(self.clips), m) if self.weight is None else torch.multinomial(self.weight, m, True, generator=g)
             room = self.len[ci] - (gp + gap + gn) * s
             ok = room > 0
             s, gap, gp, gn, ci, room = (v[ok] for v in (s, gap, gp, gn, ci, room))
@@ -134,7 +143,7 @@ if __name__ == '__main__':
     a = ap.parse_args()
     dev = a.device
     torch.manual_seed(0)
-    real, test = Bank(a.real, dev), Bank(a.test, dev)
+    real, test = Bank(a.real, dev, by_motion=True), Bank(a.test, dev)
     syn = Bank(a.synthetic, dev) if a.synthetic else None
     ns = int(a.batch * a.syn_share) if syn else 0
     g = torch.Generator(dev).manual_seed(0)
@@ -153,7 +162,9 @@ if __name__ == '__main__':
         Bs = base(k[0], k[1], smooth(k[8]))
         out = apply(Bs, net(features(*k)))
         # what is seen on screen: joint positions; plus a little on the angles themselves
-        loss = (joints(out) - joints(G)).norm(dim=-1).mean() / 10 + (wrap(out[:, 2:] - G[:, 2:]) ** 2).mean()
+        J = joints(out)
+        floor = torch.relu(J[:, [9, 10, 12, 13], 1] - GROUND).mean()
+        loss = (J - joints(G)).norm(dim=-1).mean() / 10 + floor / 10 + (wrap(out[:, 2:] - G[:, 2:]) ** 2).mean()
         opt.zero_grad(set_to_none=True); loss.backward()
         torch.nn.utils.clip_grad_norm_(net.parameters(), 1.0)
         opt.step(); sched.step()

@@ -29,9 +29,11 @@ if __name__ == '__main__':
     data = sys.argv[4]
     sd = torch.load(f'{data}/inbetween.pt', map_location='cpu')
     ib = Net(sd['l.0.weight'].shape[0], len(sd) // 2); ib.load_state_dict(sd)
-    tm = CVAE(); tm.load_state_dict(torch.load(f'{data}/text2motion.pt', map_location='cpu'))
+    td = torch.load(f'{data}/text2motion.pt', map_location='cpu')
+    tm = CVAE(td['net']['dec.0.weight'].shape[0]); tm.load_state_dict(td['net'])
     spec = {'version': sys.argv[2] if len(sys.argv) > 2 else '1', 'bones': BONES, 'rest': [float(v) for v in REST_VEC],
             'labels': LABELS, 'fps': 12, 'frames': F, 'latent': Z,
+            'cycles': td['cycles'],      # seconds per stride of the actions that are stored as one stride
             'inbetween': layers(list(ib.l), 16),
             'decoder': layers([m for m in tm.dec if isinstance(m, torch.nn.Linear)], int(sys.argv[3]) if len(sys.argv) > 3 else 16)}
     with open(sys.argv[1], 'w') as f:

@@ -76,7 +76,7 @@
     const out = { x: poseA.x + (poseB.x - poseA.x) * s + r[0] * 100, y: poseA.y + (poseB.y - poseA.y) * s + r[1] * 100, r: {} };
     for (const k in poseA.r) out.r[k] = poseA.r[k] + wrap(((poseB.r && poseB.r[k]) ?? poseA.r[k]) - poseA.r[k]) * s;
     BONES.forEach((b, i) => { if (b in poseA.r) out.r[b] += r[i + 2]; });
-    return out;
+    return BONES.every(b => b in out.r) && !(ctx && ctx.raw) ? keepFeet(out, poseA, poseB, t) : out;
   }
 
   // ---- text -> actions (keyword parser) -> trained motion generator ----
@@ -129,6 +129,24 @@
     return frames;
   }
 
+  // Walk and run: the network makes one stride (32 poses, phase 0 to 1). Repeating it at the
+  // speed asked for keeps the rhythm exact for any length.
+  function repeatStride(stride, seconds, phase, n) {
+    const last = stride.length - 1, a = stride[0], b = stride[last];
+    lockFeet(groundFrames(stride));
+    const travel = b.x - a.x, dy = b.y - a.y, dr = {};
+    for (const k of BONES) dr[k] = wrap(b.r[k] - a.r[k]);
+    // spread the small mismatch between the two ends over the stride, so it closes
+    stride = stride.map((q, i) => { const w = i / last - 0.5, r = {}; for (const k of BONES) r[k] = q.r[k] - dr[k] * w; return { x: q.x, y: q.y - dy * w, r }; });
+    const out = [];
+    for (let f = 0; f < n; f++) {
+      const p = phase + f / (W.fps * seconds), u = (p - Math.floor(p)) * last, i = Math.min(last - 1, Math.floor(u)), t = u - i, A = stride[i], B = stride[i + 1], r = {};
+      for (const k of BONES) r[k] = A.r[k] + wrap(B.r[k] - A.r[k]) * t;
+      out.push({ x: A.x + (B.x - A.x) * t + Math.floor(p) * travel, y: A.y + (B.y - A.y) * t, r });
+    }
+    return out;
+  }
+
   // ---- clean-up so the figure moves as one connected, grounded body ----
   const GROUND = 372, LEG = { thigh: 56, shin: 54, foot: 20 };
   function lowestLegPoint(q) {
@@ -140,21 +158,9 @@
     }
     return low;
   }
-  // Light temporal smoothing: removes frame-to-frame shaking without changing the action.
-  function smoothFrames(fr, passes = 1) {
-    for (let p = 0; p < passes; p++) {
-      const src = fr.map(q => ({ x: q.x, y: q.y, r: { ...q.r } }));
-      for (let i = 1; i < fr.length - 1; i++) {
-        const a = src[i - 1], b = src[i], c = src[i + 1];
-        fr[i].x = (a.x + 2 * b.x + c.x) / 4; fr[i].y = (a.y + 2 * b.y + c.y) / 4;
-        for (const k of BONES) fr[i].r[k] = b.r[k] + (wrap(a.r[k] - b.r[k]) + wrap(c.r[k] - b.r[k])) / 4;
-      }
-    }
-    return fr;
-  }
-  // Feet never sink into the floor, and feet that are almost on it are put on it.
+  // Feet never sink into the floor, and feet that are almost on it are put on it (a real flight phase stays).
   function groundFrames(fr) {
-    for (const q of fr) { const gap = GROUND - lowestLegPoint(q); if (gap < 6) q.y += gap; }
+    for (const q of fr) { const gap = GROUND - lowestLegPoint(q); if (gap < 4) q.y += gap; }
     return fr;
   }
   // Feet that touch the floor stay where they are (no ice-skating); in the air the
@@ -183,6 +189,24 @@
     }
     return fr;
   }
+  // The same two rules for an in-between pose: not below the floor (or below its keys, if those
+  // are lower), and a foot that is planted in both keys stays planted between them.
+  function keepFeet(q, A, B, t, tol = 2.5) {
+    const PA = legPoints(A), PB = legPoints(B), lowA = lowestLegPoint(A), lowB = lowestLegPoint(B);
+    const onA = k => Math.abs(PA[k][1] + A.y - GROUND) < tol, onB = k => Math.abs(PB[k][1] + B.y - GROUND) < tol;
+    let held = -1, drift = 3;
+    if (lowA < GROUND + tol && lowB < GROUND + tol) for (let k = 0; k < 4; k++) {
+      const d = Math.abs(PA[k][0] + A.x - PB[k][0] - B.x);
+      if (onA(k) && onB(k) && d < drift) { held = k; drift = d; }
+    }
+    const low = lowestLegPoint(q);
+    if (held >= 0) {
+      const P = legPoints(q)[held];
+      q.y += GROUND - low;
+      q.x += PA[held][0] + A.x + (PB[held][0] + B.x - PA[held][0] - A.x) * t - P[0] - q.x;
+    } else q.y -= Math.max(0, low - Math.max(GROUND, lowA, lowB));
+    return q;
+  }
   // Joins two actions with a short blend instead of a jump from one pose to the next.
   function blendInto(out, clip, n) {
     n = Math.min(n, out.length, clip.length);
@@ -199,25 +223,46 @@
     const parts = parse(prompt);
     if (!parts.length) return { frames: [], fps: W.fps, parts, error: 'Try words like: ' + LABELS.join(', ') + ' (plus fast, slow, big, small).' };
     const rnd = mulberry(opts.seed ?? (Math.random() * 2 ** 31) | 0);
-    let frames = [];
+    let frames = [], gait = null;                  // gait: where in the stride the last walk or run is
     for (const p of parts) {
-      const clip = smoothFrames(decodeClip(p.label, p.speed, p.amount, rnd, opts.temperature ?? 0.8));
+      // no smoothing here: a running stride is only 8 frames long and would be washed out
+      let clip = decodeClip(p.label, p.speed, p.amount, rnd, opts.temperature ?? 0.8);
+      const cycle = W.cycles && W.cycles[p.label];
+      if (cycle) {                                  // from walk to run the legs carry on in step
+        const sec = cycle / p.speed, phase = gait ? gait.phase + (W.frames - 5) / (W.fps * gait.sec) : 0;
+        clip = repeatStride(clip, sec, phase, W.frames);
+        gait = { sec, phase };
+      } else gait = null;
       // continue from where the previous action ended (5 frames of overlap are blended)
       const x = frames.length ? frames[frames.length - Math.min(5, frames.length)].x : (opts.x ?? 220);
       const shift = x - clip[0].x;
       const moved = clip.map(q => ({ x: q.x + shift, y: q.y, r: q.r }));
       if (frames.length) blendInto(frames, moved, 5); else frames = moved;
     }
-    frames = lockFeet(groundFrames(smoothFrames(frames, 1)));
+    frames = lockFeet(groundFrames(frames));
     return { frames, fps: W.fps, parts };
   }
 
   // Keys every `every` frames, eased with the AI in-betweener, ready for project.keys.
+  // Running is too quick for a key every second frame, so prompts with "run" get every frame.
+  // stage: width in px (e.g. 640) keeps the character on stage: it leaves on the right and
+  // comes back in on the left.
   function generateKeys(prompt, opts = {}) {
     const g = generate(prompt, opts); if (g.error) return g;
-    const every = opts.every ?? 2, start = opts.startFrame ?? 0, keys = [];
+    const every = opts.every ?? (g.parts.some(p => p.label === 'run') ? 1 : 2), start = opts.startFrame ?? 0, keys = [];
     for (let f = 0; f < g.frames.length; f += every) keys.push({ frame: start + f, ease: 'plugin:Natural', pose: g.frames[f] });
+    if (opts.stage) wrapStage(keys, opts.stage);
     return { keys, length: start + g.frames.length, fps: g.fps, parts: g.parts };
+  }
+
+  function wrapStage(keys, width, hidden = 90) {  // hidden: far enough out that no hand or foot shows
+    let off = 0;
+    keys.forEach((k, i) => {
+      let x = k.pose.x + off, jump = 0;
+      if (x > width + hidden) jump = -(width + 2 * hidden); else if (x < -hidden) jump = width + 2 * hidden;
+      if (jump && i) { off += jump; keys[i - 1].ease = 'step'; }   // the change of side happens off stage
+      k.pose = { ...k.pose, x: k.pose.x + off };
+    });
   }
 
   const api = { inbetween, generate, generateKeys, parse, labels: LABELS.slice(), version: W.version };

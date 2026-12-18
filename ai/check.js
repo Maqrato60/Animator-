@@ -39,6 +39,9 @@ console.log('mean slide', (S / M).toFixed(2), 'px/frame');
 const two = AI.generate('walk then jump', { seed: 1 });
 if (!two.frames.length || !two.frames.every(q => [q.x, q.y, ...Object.values(q.r)].every(Number.isFinite))) throw new Error('generate failed');
 console.log("'walk then jump' ->", two.frames.length, 'frames, all finite');
+const st = AI.generateKeys('run fast then run then walk', { seed: 1, stage: 640 }).keys;
+if (!st.every((k, i) => k.pose.x > -91 && k.pose.x < 731 && (!i || Math.abs(k.pose.x - st[i - 1].pose.x) < 120 || st[i - 1].ease === 'step'))) throw new Error('stage option failed');
+console.log('stage option: x from', Math.min(...st.map(k => k.pose.x)).toFixed(0), 'to', Math.max(...st.map(k => k.pose.x)).toFixed(0));
 if (process.argv[3]) {
   const out = {};
   for (const p of ['walk', 'jump', 'run', 'punch', 'kick', 'wave', 'dance', 'idle', 'squat', 'walk then jump']) out[p] = AI.generate(p, { seed: 1 }).frames.map(q => [q.x, q.y, ...BONES.map(b => q.r[b])]);

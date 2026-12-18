@@ -2,12 +2,12 @@
 
 Two small neural networks trained from scratch on real human motion capture plus
 synthetic motion. No external AI service is used, at training time or at run time. The
-apps run them in plain JavaScript (`web/ai.js` + `web/ai-weights.js`, about 3.7 MB).
+apps run them in plain JavaScript (`web/ai.js` + `web/ai-weights.js`, about 4.9 MB).
 
 | Model | What it does | Size |
 |---|---|---|
 | In-betweener | From key A, key B (and the keys around them) predicts natural in-between poses: arcs, foot lifts, follow-through. Appears in the editor as the in-between "AI: Natural". | 5-layer MLP, 832k weights |
-| Motion generator | Conditional VAE decoder: action + speed + size + random seed -> 32 frames at 12 fps. | 3-layer MLP, 541k weights |
+| Motion generator | Conditional VAE decoder: action + speed + size + random seed -> 32 frames at 12 fps. For walk and run: one exact stride, which `ai.js` repeats in the tempo asked for. | 3-layer MLP, 1007k weights |
 
 Text prompts ("walk fast then jump high and wave") are split into actions by a keyword
 parser in `web/ai.js`; the motion itself comes from the trained generator.
@@ -27,7 +27,7 @@ examples for actions the database has little of:
 
 | Generator action | Real recordings | Share of real clips |
 |---|---|---|
-| walk / run / jump | 95 / 25 / 59 | 100% |
+| walk / run / jump | 95 / 35 / 59 | 100% |
 | idle | 4 | 70% |
 | punch | 11 | 50% |
 | wave, kick, squat, bow, cheer, dance | - | 0% (synthetic only) |
@@ -40,36 +40,48 @@ In-betweener, average joint position error in px (50,000 random in-betweens, `ev
 | linear | 3.66 | 1.52 | 4.94 | 7.56 |
 | smooth | 3.78 | 1.63 | 5.07 | 7.81 |
 | AI v2 (synthetic data only) | 15.64 | 8.43 | 19.96 | 23.21 |
-| **AI v3** | **3.00** | **1.21** | **4.08** | **5.97** |
+| AI v3 | 3.00 | 1.21 | 4.08 | 5.97 |
+| **AI v4** | **3.13** | **1.28** | **4.24** | **6.18** |
 
-Generator, 100 seeds per action (`check.js`; v2 measured with its own `ai.js`):
+On held-out **running** (`evaluate.py "mocap_test.npz#run"`): linear 14.69, v3 4.78, **v4 3.55** px.
+v4 trains more on running and lively motion and gives up 0.13 px on the overall average for it.
 
-| | v2 | v3 |
-|---|---|---|
-| "walk" travel in 2.7 s | -60 px (backwards) | +177 px |
-| "run" travel in 2.7 s | -291 px (backwards) | +506 px |
-| Slide, all foot points near the floor, mean of actions | 0.49 px/frame | 0.67 px/frame |
-| ... of which "walk" | 0.40 px/frame | 3.03 px/frame |
+Running as seen on screen: keys from `generateKeys`, in-betweens at 24 fps, 60 seeds (`motion_check.js`):
+
+| "run" | v3 | v4 | recorded runs |
+|---|---|---|---|
+| deepest point below the floor | 5.73 px | 0 px | 0 px |
+| stance foot slide | 1.56 px/frame | 0.16 px/frame | 0 |
+| frames where the stance foot slides over 2 px | 20.7% | 1.4% | 0% |
+| time in the air | 13% | 27% | 32% |
+| speed | 198 px/s | 429 px/s | 409 px/s |
+
+("Recorded runs" are the training strides after their feet were locked to the floor.)
+What changed in v4: `ai.js` no longer smooths the generated frames (a running stride is only
+8 frames long and was washed out), in-betweens obey the floor and keep a planted foot planted,
+and the generator learns one stride with losses on foot height and sliding.
 
 v2 walked backwards because the synthetic knee bent while the leg moved back (fixed in
 `motions.py`), and foot locking averaged the planted foot with the swinging one (fixed in
 `motions.py` and `web/ai.js`: the planted point is the one that agrees with the body's travel,
-and it is held exactly). The slide figure for v3 "walk" includes the swinging foot, which in
-a real walk passes within 1-2 px of the floor.
+and it is held exactly).
 
-Known limits: "run" can leave a 640 px stage; motion turned towards the camera (dance, wave)
+Known limits: running covers over 400 px per second, so use the `stage` option to stay on a
+640 px stage; motion turned towards the camera (dance, wave)
 loses detail in a side view.
 
 ## JavaScript API
 ```js
 Animator.ai.generateKeys('run fast then cheer', { startFrame: 0, every: 2, seed: 1 })
   // -> { keys: [{frame, ease: 'plugin:Natural', pose}], length, fps: 12, parts }
+  // every: frames between keys; default 2, or 1 when the prompt contains running
+  // stage: 640  -> the character leaves on the right and comes back in on the left
 Animator.ai.generate(prompt)  // every frame as a pose
 Animator.ai.parse(prompt)     // what the parser understood
 ```
 
 ## Retrain
-Needs numpy, matplotlib and torch; about 15 minutes on an RTX 5070 Ti (`--device cpu` also
+Needs numpy, matplotlib and torch; about 40 minutes on an RTX 5070 Ti (`--device cpu` also
 works, much slower). Keep the data outside the repo. `D` is a folder of your choice.
 ```sh
 pip install numpy matplotlib && pip install torch --index-url https://download.pytorch.org/whl/cu128
@@ -81,11 +93,12 @@ python dataset.py 1000 11 $D/syn_train.npz
 python dataset.py 1500 15 $D/syn_gen.npz canonical
 python augment.py $D/mocap_gen_train.npz $D/syn_gen.npz $D/gen_mix.npz 3000
 python train_text2motion.py --data $D/gen_mix.npz --out $D/text2motion.pt
-python train_inbetween.py --real $D/mocap_train.npz --synthetic $D/syn_train.npz --test $D/mocap_test.npz --out $D/inbetween.pt --steps 40000 --batch 8192
-python export.py ../web/ai-weights.js 3 16 $D
+python train_inbetween.py --real $D/mocap_train.npz --synthetic $D/syn_train.npz --test $D/mocap_test.npz --out $D/inbetween.pt --steps 60000 --batch 8192
+python export.py ../web/ai-weights.js 4 16 $D
 python evaluate.py $D/mocap_test.npz ../web/ai-weights.js   # accuracy
 python parity.py $D/mocap_test.npz ../web/ai-weights.js     # ai.js computes the same as Python
 node check.js ../web/ai-weights.js $D/generated.json        # generator
+node motion_check.js ../web/ai-weights.js ../web/ai.js       # feet, flight and speed as seen on screen
 python render.py $D/generated.json $D/strip.png walk jump   # look at it
 ```
 New motions go in `motions.py` (add a branch in `gen` and a name in `LABELS`), then
