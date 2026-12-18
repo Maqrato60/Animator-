@@ -80,6 +80,22 @@ button.ai{background:linear-gradient(135deg,#7b5cff,#ff4f2e);border-color:transp
 #aiPrompt{width:100%;min-height:72px;resize:vertical;border-radius:10px;border:1px solid var(--line);background:var(--chip);padding:10px;font-family:inherit;font-size:16px;line-height:1.4;color:inherit}
 #aiGo{justify-content:center;min-height:48px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{min-height:36px;padding:0 10px;font-size:13px;border-radius:18px}
+#layers{display:grid;gap:4px;margin-bottom:8px;max-height:240px;overflow:auto}
+.lay{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:10px;background:var(--chip);min-height:44px;padding:0 4px 0 10px;cursor:pointer;font-weight:700;font-size:14px}
+.lay.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.lay span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lay button{min-height:36px;min-width:36px;padding:0;border:0;background:transparent}
+.lay .sw{width:14px;height:14px;border-radius:4px;flex:none;border:1px solid rgba(0,0,0,.25)}
+.lay.off span{opacity:.45;text-decoration:line-through}
+.props{display:grid;grid-template-columns:auto 1fr 44px;gap:6px;align-items:center}
+.props label{font-size:13px;font-weight:700}
+.props input{width:100%}
+.kb{min-width:44px;padding:0}.kb .i{width:16px;height:16px}
+.kb.has .i{stroke:var(--acc)}.kb.on{background:var(--acc);border-color:var(--acc)}.kb.on .i{stroke:#fff;fill:#fff}
+input.txt{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--chip);padding:0 10px;font-size:16px;font-family:inherit;color:inherit;width:100%}
+#objPanel[hidden],#charPanel[hidden],.row[hidden]{display:none}
+#toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);opacity:0;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:700;font-size:14px;z-index:20;transition:.25s;pointer-events:none;max-width:90vw}
+#toast.show{opacity:1;transform:translate(-50%,0)}
 #msg{font-size:14px;margin:0}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -124,6 +140,37 @@ button.ai{background:linear-gradient(135deg,#7b5cff,#ff4f2e);border-color:transp
   </section>
   <aside id="side">
     <div>
+      <h3 data-i18n="layers">Objects</h3>
+      <div id="layers" role="listbox" data-i18n-aria="layers"></div>
+      <div class="row">
+        <button id="addObj" class="pri" data-i18n="addObj">+ Add</button>
+        <button id="objUp" data-i18n-title="objUp" data-i18n-aria="objUp"><svg class="i" viewBox="0 0 24 24"><path d="m6 14 6-6 6 6"/></svg></button>
+        <button id="objDown" data-i18n-title="objDown" data-i18n-aria="objDown"><svg class="i" viewBox="0 0 24 24"><path d="m6 10 6 6 6-6"/></svg></button>
+        <button id="objDup" data-i18n-title="objDup" data-i18n-aria="objDup"><svg class="i" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V6a2 2 0 0 1 2-2h10"/></svg></button>
+        <button id="objDel" data-i18n-title="objDel" data-i18n-aria="objDel"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg></button>
+      </div>
+    </div>
+    <div id="objPanel" hidden>
+      <h3 data-i18n="objProps">Object</h3>
+      <div class="row"><input id="oName" class="txt" data-i18n-aria="objName"></div>
+      <div class="props">
+        <label for="oX">X</label><input type="number" id="oX" step="1"><button class="kb" data-p="x"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button>
+        <label for="oY">Y</label><input type="number" id="oY" step="1"><button class="kb" data-p="y"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button>
+        <label for="oRot" data-i18n="pRot">Rotation</label><input type="number" id="oRot" step="1"><button class="kb" data-p="rot"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button>
+        <label for="oSx" data-i18n="pW">Width %</label><input type="number" id="oSx" step="5"><button class="kb" data-p="sx"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button>
+        <label for="oSy" data-i18n="pH">Height %</label><input type="number" id="oSy" step="5"><button class="kb" data-p="sy"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button>
+        <label for="oOp" data-i18n="pOp">Opacity %</label><input type="number" id="oOp" step="5" min="0" max="100"><button class="kb" data-p="op"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button>
+      </div>
+      <p class="note" data-i18n="keyNote">Diamond: add or remove a key for that property on this frame.</p>
+      <div class="row"><label for="oColor" data-i18n="pColor">Colour</label><input type="color" id="oColor"><button id="oFront" aria-pressed="true" data-i18n="front">In front</button></div>
+      <div class="row" id="oTextRow"><input id="oText" class="txt" data-i18n-aria="pText"></div>
+      <div class="row" id="oImgRow"><button id="oImg" data-i18n="pickImg">Choose picture…</button></div>
+      <h3 data-i18n="motion" style="margin-top:12px">Ready-made motion</h3>
+      <div class="row"><select id="oMotion" data-i18n-aria="motion"></select><button id="oApply" data-i18n="apply">Add</button></div>
+      <p class="note" data-i18n="motionNote">Adds keys from this frame on. You can change every key afterwards.</p>
+      <div class="row"><button id="oClear" data-i18n="clearAnim">Remove animation</button></div>
+    </div>
+    <div id="charPanel">
       <h3 data-i18n="selPart">Selected part</h3>
       <div class="row"><span id="bone">Body</span></div>
       <p class="note" data-i18n="hint">Drag a dot to bend a joint. Drag the square to move the whole body.</p>
@@ -144,6 +191,7 @@ button.ai{background:linear-gradient(135deg,#7b5cff,#ff4f2e);border-color:transp
       <h3 data-i18n="scene">Scene</h3>
       <div class="row"><label for="fps" data-i18n="speed">Speed</label><input type="number" id="fps" min="1" max="60"> <span class="note" data-i18n="fps">fps</span></div>
       <div class="row"><label for="len" data-i18n="length">Length</label><input type="number" id="len" min="2" max="600"> <span class="note" data-i18n="frames">frames</span></div>
+      <div class="row"><label for="bgKind" data-i18n="bgKind">Background</label><select id="bgKind"></select></div>
       <div class="row"><label for="bg" data-i18n="paper">Paper</label><input type="color" id="bg"><label for="loop" style="min-width:0" data-i18n="loop">Loop</label><button id="loop" aria-pressed="true" data-i18n-title="loopT">On</button></div>
     </div>
   </aside>
@@ -158,11 +206,13 @@ button.ai{background:linear-gradient(135deg,#7b5cff,#ff4f2e);border-color:transp
     <div id="out"></div>
   </div>
 </div>
+<input type="file" id="imgFile" accept="image/*" hidden>
 <input type="file" id="openFile" accept=".json,application/json" hidden>
 
 <script src="version.js"></script>
 <script src="i18n.js"></script>
 <script src="gif.js"></script>
+<script src="objects.js"></script>
 <script src="app.js"></script>
 <script src="ai-weights.js"></script>
 <script src="ai.js"></script>

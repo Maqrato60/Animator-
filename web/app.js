@@ -172,15 +172,23 @@ function drawFigure(ctx, p, pose, tint) {
 }
 
 function drawScene(ctx, p, pose, opts = {}) {
-  ctx.fillStyle = p.background; ctx.fillRect(0, 0, p.width, p.height);
-  ctx.strokeStyle = 'rgba(0,0,0,.14)'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(0, 376); ctx.lineTo(p.width, 376); ctx.stroke();
-  if (opts.onion) for (const [q, col] of opts.onion) { ctx.globalAlpha = 0.22; drawFigure(ctx, p, q, col); ctx.globalAlpha = 1; }
-  return drawFigure(ctx, p, pose);
+  const O = window.AnimObjects, f = opts.frame ?? frame, objs = p.objects || [];
+  O.drawBackground(ctx, p);
+  for (const o of objs) if (o.z < 0) O.drawObj(ctx, o, O.stateAt(o, f));
+  let Wf = {};
+  if (!p.charHidden) {
+    if (opts.onion) for (const [q, col] of opts.onion) { ctx.globalAlpha = 0.22; drawFigure(ctx, p, q, col); ctx.globalAlpha = 1; }
+    Wf = drawFigure(ctx, p, pose);
+  } else Wf = fk(p, pose);
+  for (const o of objs) if (o.z >= 0) O.drawObj(ctx, o, O.stateAt(o, f));
+  return Wf;
 }
 
 // ---- state ----
-let P, frame = 0, sel = 'hips', playing = false, onion = true, ik = false, clip = null;
+let P, frame = 0, sel = 'hips', selObj = null, playing = false, onion = true, ik = false, clip = null;
+const OB = () => window.AnimObjects;
+const curObj = () => selObj && (P.objects || []).find(o => o.id === selObj);
+function fixProject(p) { p.objects = p.objects || []; p.bgKind = p.bgKind || 'plain'; p.charHidden = !!p.charHidden; return p; }
 const undoS = [], redoS = [];
 const cv = $('cv'), ctx = cv.getContext('2d');
 let scale = 1;
@@ -188,7 +196,7 @@ let scale = 1;
 function keyAt(f) { return P.keys.find(k => k.frame === f); }
 function sortKeys() { P.keys.sort((a, b) => a.frame - b.frame); }
 function snapshot() { undoS.push(JSON.stringify(P)); if (undoS.length > 80) undoS.shift(); redoS.length = 0; }
-function restore(from, to) { if (!from.length) return; to.push(JSON.stringify(P)); P = JSON.parse(from.pop()); changed(true); }
+function restore(from, to) { if (!from.length) return; to.push(JSON.stringify(P)); P = fixProject(JSON.parse(from.pop())); if (selObj && !curObj()) selObj = null; changed(true); }
 function setPoseAt(f, pose) {
   const k = keyAt(f);
   if (k) k.pose = pose;
@@ -199,7 +207,7 @@ function prevEase(f) { let e = 'smooth'; for (const k of P.keys) if (k.frame < f
 let saveT;
 function changed(all) {
   if (all) syncFields();
-  renderTimeline(); draw(); syncSel();
+  renderTimeline(); draw(); syncSel(); renderLayers();
   clearTimeout(saveT);
   saveT = setTimeout(() => { try { localStorage.setItem('animator.project.v1', JSON.stringify(P)); } catch (e) {} }, 300);
 }
@@ -217,7 +225,7 @@ function fit() {
 }
 
 function onionPoses() {
-  if (!onion || playing) return null;
+  if (!onion || playing || selObj || P.charHidden) return null;
   const out = [];
   let before = null, after = null;
   for (const k of P.keys) { if (k.frame < frame) before = k; else if (k.frame > frame && !after) after = k; }
@@ -234,7 +242,19 @@ function draw() {
   if (playing) return;
   // handles
   const hs = 1 / (scale / (window.devicePixelRatio || 1));
-  for (const b of P.skeleton.bones) {
+  const o = curObj();
+  if (o) {
+    const fr = OB().frameOf(ctx, o, OB().stateAt(o, frame)), c = fr.corners;
+    ctx.strokeStyle = '#ff4f2e'; ctx.lineWidth = 2 * hs; ctx.setLineDash([6 * hs, 4 * hs]);
+    ctx.beginPath(); c.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
+    const top = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2];
+    ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(fr.rot[0], fr.rot[1]); ctx.stroke();
+    for (const [x, y, sq] of [[fr.rot[0], fr.rot[1], 0], [fr.scale[0], fr.scale[1], 1]]) {
+      ctx.beginPath(); sq ? ctx.rect(x - 7 * hs, y - 7 * hs, 14 * hs, 14 * hs) : ctx.arc(x, y, 8 * hs, 0, TAU);
+      ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#ff4f2e'; ctx.lineWidth = 3 * hs; ctx.stroke();
+    }
+  }
+  if (!o && !P.charHidden) for (const b of P.skeleton.bones) {
     const w = W[b.id], isSel = b.id === sel;
     if (b.id === 'hips') {
       const s = (isSel ? 10 : 8) * hs;
@@ -247,7 +267,7 @@ function draw() {
     ctx.fillStyle = isSel ? '#ff4f2e' : '#fff'; ctx.fill();
     ctx.lineWidth = 2 * hs; ctx.strokeStyle = '#15151a'; ctx.stroke();
   }
-  const kf = keyAt(frame);
+  const kf = curKeys().some(k => k.frame === frame);
   ctx.font = `700 ${13 * hs}px Manrope, sans-serif`; ctx.fillStyle = kf ? '#ff4f2e' : 'rgba(0,0,0,.45)';
   ctx.fillText(kf ? t('keyframe') : t('inbetween'), 12 * hs, 22 * hs);
 }
@@ -268,10 +288,28 @@ function hit(pt) {
   return best;
 }
 let drag = null;
+function hitObjects(pt, front) {
+  const objs = (P.objects || []).filter(o => front ? o.z >= 0 : o.z < 0);
+  for (let i = objs.length - 1; i >= 0; i--) if (OB().hitObj(ctx, objs[i], OB().stateAt(objs[i], frame), pt.x, pt.y, 6 * pt.k)) return objs[i];
+  return null;
+}
 cv.addEventListener('pointerdown', e => {
   if (playing) stop();
-  const pt = toProj(e), id = hit(pt);
-  if (!id) return;
+  const pt = toProj(e), o = curObj();
+  if (o) {   // rotate / scale handles of the selected object
+    const st = OB().stateAt(o, frame), fr = OB().frameOf(ctx, o, st), near = ([x, y]) => (x - pt.x) ** 2 + (y - pt.y) ** 2 < (18 * pt.k) ** 2;
+    const mode = near(fr.rot) ? 'rot' : near(fr.scale) ? 'scale' : null;
+    if (mode) { snapshot(); drag = { obj: o, mode, st, last: pt, d0: Math.hypot(pt.x - st.x, pt.y - st.y) || 1, a0: Math.atan2(pt.y - st.y, pt.x - st.x) }; cv.setPointerCapture(e.pointerId); return; }
+  }
+  const hitO = hitObjects(pt, true) || (!P.charHidden && hit(pt) ? null : hitObjects(pt, false));
+  if (hitO) {
+    selObj = hitO.id; snapshot();
+    drag = { obj: hitO, mode: 'move', st: OB().stateAt(hitO, frame), last: pt };
+    cv.setPointerCapture(e.pointerId); changed(); return;
+  }
+  const id = P.charHidden ? null : hit(pt);
+  if (!id) { if (selObj) { selObj = null; changed(); } return; }
+  if (selObj) { selObj = null; changed(); }
   sel = id; syncSel();
   snapshot();
   drag = { id, last: pt, pose: poseAt(P, frame) };
@@ -280,6 +318,13 @@ cv.addEventListener('pointerdown', e => {
 });
 cv.addEventListener('pointermove', e => {
   if (!drag) return;
+  if (drag.obj) {
+    const pt = toProj(e), o = drag.obj, st = drag.st, O = OB();
+    if (drag.mode === 'move') { O.setProp(o, 'x', frame, Math.round(st.x + pt.x - drag.last.x)); O.setProp(o, 'y', frame, Math.round(st.y + pt.y - drag.last.y)); }
+    else if (drag.mode === 'rot') { let a = (Math.atan2(pt.y - st.y, pt.x - st.x) - drag.a0) * 180 / PI; if (e.shiftKey) a = Math.round(a / 15) * 15; O.setProp(o, 'rot', frame, Math.round(st.rot + a)); }
+    else { const k = Math.max(0.05, Math.hypot(pt.x - st.x, pt.y - st.y) / drag.d0); O.setProp(o, 'sx', frame, +(st.sx * k).toFixed(3)); O.setProp(o, 'sy', frame, +(st.sy * k).toFixed(3)); }
+    changed(); return;
+  }
   const pt = toProj(e), q = drag.pose, b = bone(drag.id);
   if (drag.id === 'hips') { q.x += pt.x - drag.last.x; q.y += pt.y - drag.last.y; }
   else {
@@ -325,19 +370,25 @@ function renderTimeline() {
   if (cells.childElementCount !== P.length) {
     cells.innerHTML = Array.from({ length: P.length }, (_, f) => `<div class="c" data-f="${f}">${(f + 1) % 5 === 0 || f === 0 ? f + 1 : ''}</div>`).join('');
   }
-  const keyed = new Map(P.keys.map(k => [k.frame, k]));
+  const keyed = new Map(curKeys().map(k => [k.frame, k]));
   for (const c of cells.children) {
     const f = +c.dataset.f, k = keyed.get(f);
     c.className = 'c' + (k ? ' k' + (k.ease === 'step' ? ' e-step' : k.ease.startsWith('plugin:') ? ' e-plug' : '') : '') + (f === frame ? ' on' : '');
   }
   $('fr').textContent = `${frame + 1} / ${P.length}`;
-  const k = keyAt(frame);
-  $('delKey').disabled = !k || P.keys.length < 2; $('keyL').disabled = !k || frame === 0 || !!keyAt(frame - 1);
-  $('keyR').disabled = !k || frame >= P.length - 1 || !!keyAt(frame + 1);
+  const has = f => keyed.has(f), k = has(frame);
+  $('delKey').disabled = !k || (!selObj && P.keys.length < 2); $('keyL').disabled = !k || frame === 0 || has(frame - 1);
+  $('keyR').disabled = !k || frame >= P.length - 1 || has(frame + 1);
+  $('addKey').disabled = k;
   $('undo').disabled = !undoS.length; $('redo').disabled = !redoS.length;
   // ease applies to the key at or before this frame
-  let ek = null; for (const x of P.keys) if (x.frame <= frame) ek = x;
+  let ek = null; for (const x of curKeys()) if (x.frame <= frame) ek = x;
   const es = $('ease'); es.disabled = !ek; if (ek) es.value = ek.ease;
+}
+// keys of whatever is selected: the character, or one object (a key = any property keyed on that frame)
+function curKeys() {
+  const o = curObj(); if (!o) return P.keys;
+  return OB().keyFrames(o).map(f => ({ frame: f, ease: OB().easeAt(o, f)?.e || 'smooth' }));
 }
 function scrollToFrame() {
   const c = $('cells').children[frame];
@@ -371,9 +422,22 @@ $('prev').onclick = () => goto(frame - 1);
 $('next').onclick = () => goto(frame + 1);
 
 // ---- key tools ----
-$('addKey').onclick = () => { if (keyAt(frame)) return; snapshot(); setPoseAt(frame, poseAt(P, frame)); changed(); };
-$('delKey').onclick = () => { if (!keyAt(frame) || P.keys.length < 2) return; snapshot(); P.keys = P.keys.filter(k => k.frame !== frame); changed(); };
-const moveKey = d => { const k = keyAt(frame); if (!k || keyAt(frame + d) || frame + d < 0 || frame + d >= P.length) return; snapshot(); k.frame += d; sortKeys(); frame += d; changed(); scrollToFrame(); };
+$('addKey').onclick = () => {
+  const o = curObj();
+  if (o) { if (OB().keyFrames(o).includes(frame)) return; snapshot(); OB().keyAll(o, frame); changed(); return; }
+  if (keyAt(frame)) return; snapshot(); setPoseAt(frame, poseAt(P, frame)); changed();
+};
+$('delKey').onclick = () => {
+  const o = curObj();
+  if (o) { if (!OB().keyFrames(o).includes(frame)) return; snapshot(); OB().delKeys(o, frame); changed(); return; }
+  if (!keyAt(frame) || P.keys.length < 2) return; snapshot(); P.keys = P.keys.filter(k => k.frame !== frame); changed();
+};
+const moveKey = d => {
+  const o = curObj(), fs = curKeys().map(k => k.frame);
+  if (!fs.includes(frame) || fs.includes(frame + d) || frame + d < 0 || frame + d >= P.length) return;
+  snapshot(); if (o) OB().moveKeys(o, frame, d); else { keyAt(frame).frame += d; sortKeys(); }
+  frame += d; changed(); scrollToFrame();
+};
 $('keyL').onclick = () => moveKey(-1); $('keyR').onclick = () => moveKey(1);
 $('onion').onclick = e => { onion = !onion; e.currentTarget.setAttribute('aria-pressed', onion); draw(); };
 $('ik').onclick = e => { ik = !ik; e.currentTarget.setAttribute('aria-pressed', ik); };
@@ -389,6 +453,7 @@ $('resetPose').onclick = () => editPose(q => { const r = restPose(P, q.x, q.y); 
 
 // selected bone rotation slider
 function syncSel() {
+  syncObjPanel();
   const b = bone(sel); $('bone').textContent = t('bone.' + b.id) === 'bone.' + b.id ? b.name : t('bone.' + b.id);
   const q = poseAt(P, frame);
   const deg = Math.round(wrap(q.r[sel] ?? 0) * 180 / PI);
@@ -410,13 +475,15 @@ function fillEase() {
       : `<option value="plugin:ai" disabled>${t('ease.ai')}</option>`);
 }
 $('ease').addEventListener('change', e => {
+  const o = curObj();
+  if (o) { if (!OB().easeAt(o, frame)) return; snapshot(); OB().setEase(o, frame, e.target.value); changed(); return; }
   let ek = null; for (const x of P.keys) if (x.frame <= frame) ek = x;
   if (!ek) return; snapshot(); ek.ease = e.target.value; changed();
 });
 
 // scene fields
 function syncFields() {
-  $('name').value = P.name; $('fps').value = P.fps; $('len').value = P.length; $('bg').value = P.background;
+  $('name').value = P.name; $('bgKind').value = P.bgKind || 'plain'; $('fps').value = P.fps; $('len').value = P.length; $('bg').value = P.background;
   $('loop').setAttribute('aria-pressed', P.loop); $('loop').textContent = P.loop ? t('on') : t('off');
   if (frame >= P.length) frame = P.length - 1;
   fit();
@@ -475,11 +542,12 @@ $('fileBtn').onclick = () => { stop(); sheet(t('file'), [
 ]); };
 $('shBody').addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
+  if (b.dataset.a.startsWith('obj:')) { const k = b.dataset.a.slice(4); if (k === 'image') { pendingImg = 'new'; closeSheet(); $('imgFile').click(); } else addObject(k); return; }
   ({ gif: () => exportGif(1), gifS: () => exportGif(0.5), vid: exportVideo, bake: exportBake, save: saveProject, open: () => $('openFile').click(),
      copy: copyProject, sample: () => load(sampleProject()), new: () => load(blankProject()) })[b.dataset.a]();
 });
 
-function load(p) { snapshot(); P = p; frame = 0; sel = 'hips'; changed(true); closeSheet(); }
+function load(p) { snapshot(); P = fixProject(p); frame = 0; sel = 'hips'; selObj = null; changed(true); closeSheet(); }
 function msg(t) { $('msg').textContent = t; }
 function progress(v) { $('prog').style.display = v == null ? 'none' : 'block'; $('prog').firstChild.style.width = (v * 100 || 0) + '%'; }
 
@@ -528,7 +596,7 @@ function renderFrames(s) {
   const oc = document.createElement('canvas'); oc.width = w; oc.height = h;
   const c = oc.getContext('2d', { willReadFrequently: true });
   const frames = [];
-  for (let f = 0; f < P.length; f++) { c.setTransform(s, 0, 0, s, 0, 0); drawScene(c, P, poseAt(P, f)); frames.push(c.getImageData(0, 0, w, h).data); }
+  for (let f = 0; f < P.length; f++) { c.setTransform(s, 0, 0, s, 0, 0); drawScene(c, P, poseAt(P, f), { frame: f }); frames.push(c.getImageData(0, 0, w, h).data); }
   return { w, h, frames };
 }
 async function exportGif(s) {
@@ -558,11 +626,11 @@ async function exportVideo() {
   const done = new Promise(r => rec.onstop = r);
   const total = P.length * 3;
   msg(t('recording')); progress(0);
-  drawScene(c, P, poseAt(P, 0));
+  drawScene(c, P, poseAt(P, 0), { frame: 0 });
   rec.start();
   const start = performance.now();
   for (let i = 0; i < total; i++) {
-    drawScene(c, P, poseAt(P, i % P.length)); progress(i / total);
+    drawScene(c, P, poseAt(P, i % P.length), { frame: i % P.length }); progress(i / total);
     const wait = start + (i + 1) * 1000 / P.fps - performance.now();
     await new Promise(r => setTimeout(r, Math.max(0, wait)));
   }
@@ -601,7 +669,109 @@ $('openFile').addEventListener('change', async e => {
   } catch { msg(t('notProject')); }
 });
 
-// ---- AI sheet: describe a motion, the self-trained model on this device animates it ----
+// ---- objects: layer list, add menu, property panel ----
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const EYE = '<svg class="i" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+const EYE_OFF = '<svg class="i" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6 0 10 7 10 7a17 17 0 0 1-3.2 3.9M6.6 6.6C3.8 8.4 2 12 2 12s4 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/></svg>';
+const objName = o => o.name && o.name !== o.kind ? o.name : (o.kind === 'text' ? (o.text || t('kind.text')) : t('kind.' + o.kind));
+function renderLayers() {
+  const el = $('layers'); if (!el) return;
+  const rows = [...P.objects].reverse().map(o => `<div class="lay${o.id === selObj ? ' on' : ''}${o.hidden ? ' off' : ''}" role="option" aria-selected="${o.id === selObj}" data-id="${o.id}"><i class="sw" style="background:${esc(o.color)}"></i><span>${esc(objName(o))}</span><button data-eye="${o.id}" aria-label="${t('hide')}">${o.hidden ? EYE_OFF : EYE}</button></div>`);
+  const ch = `<div class="lay${!selObj ? ' on' : ''}${P.charHidden ? ' off' : ''}" role="option" aria-selected="${!selObj}" data-id=""><i class="sw" style="background:#1f7a8c"></i><span>${t('character')}</span><button data-eye="" aria-label="${t('hide')}">${P.charHidden ? EYE_OFF : EYE}</button></div>`;
+  // the character sits between the objects behind it and those in front
+  const front = rows.filter((_, i) => P.objects[P.objects.length - 1 - i].z >= 0), back = rows.filter((_, i) => P.objects[P.objects.length - 1 - i].z < 0);
+  el.innerHTML = front.join('') + ch + back.join('');
+  const o = curObj(), i = o ? P.objects.indexOf(o) : -1;
+  $('objUp').disabled = !o || i === P.objects.length - 1; $('objDown').disabled = !o || i === 0; $('objDel').disabled = !o; $('objDup').disabled = !o;
+}
+$('layers').addEventListener('click', e => {
+  const eye = e.target.closest('button[data-eye]');
+  if (eye) { snapshot(); const id = eye.dataset.eye; if (!id) P.charHidden = !P.charHidden; else { const o = P.objects.find(x => x.id === id); o.hidden = !o.hidden; } changed(); return; }
+  const row = e.target.closest('.lay'); if (!row) return;
+  selObj = row.dataset.id || null; changed();
+});
+function addObject(kind, extra = {}) {
+  snapshot();
+  const O = OB(), n = P.objects.length, sky = ['sun', 'cloud', 'bird'].includes(kind), ground = ['tree', 'car', 'box'].includes(kind);
+  const o = O.make(kind, Object.assign({ x: Math.round(P.width * (0.3 + (n % 5) * 0.1)), y: sky ? 90 : 200 }, extra));
+  o.name = '';
+  if (ground) o.base.y = O.FLOOR - O.half(o, ctx)[1];
+  if (kind === 'sun' || kind === 'cloud' || kind === 'tree') o.z = -1;
+  P.objects.push(o); selObj = o.id; closeSheet(); changed();
+  return o;
+}
+$('addObj').onclick = () => { stop(); sheet(t('addObj'), OB().KINDS.map(k => ['obj:' + k, t('kind.' + k), t('kindSub.' + k)])); };
+$('objDel').onclick = () => { const o = curObj(); if (!o) return; snapshot(); P.objects = P.objects.filter(x => x !== o); selObj = null; changed(); };
+$('objDup').onclick = () => { const o = curObj(); if (!o) return; snapshot(); const c = clone(o); c.id = OB().make(o.kind).id; c.base.x += 30; c.base.y += 20; for (const p of ['x', 'y']) for (const k of c.tracks[p] || []) k.v += p === 'x' ? 30 : 20; P.objects.splice(P.objects.indexOf(o) + 1, 0, c); selObj = c.id; changed(); };
+const reorder = d => { const o = curObj(); if (!o) return; const i = P.objects.indexOf(o), j = i + d; if (j < 0 || j >= P.objects.length) return; snapshot(); [P.objects[i], P.objects[j]] = [P.objects[j], P.objects[i]]; changed(); };
+$('objUp').onclick = () => reorder(1); $('objDown').onclick = () => reorder(-1);
+
+// pictures: scaled down so projects stay small
+$('imgFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  const url = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(f); });
+  const im = new Image(); im.src = url; await im.decode().catch(() => {});
+  const k = Math.min(1, 1024 / Math.max(im.naturalWidth || 1, im.naturalHeight || 1)), c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(im.naturalWidth * k)); c.height = Math.max(1, Math.round(im.naturalHeight * k));
+  c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+  const src = c.toDataURL(f.type === 'image/png' ? 'image/png' : 'image/jpeg', 0.88), o = curObj();
+  if (pendingImg === 'replace' && o && o.kind === 'image') { snapshot(); o.src = src; changed(); }
+  else addObject('image', { src, size: Math.min(260, P.width * 0.4) });
+  pendingImg = null;
+});
+let pendingImg = null;
+$('oImg').onclick = () => { pendingImg = 'replace'; $('imgFile').click(); };
+
+const PROP_IN = { x: 'oX', y: 'oY', rot: 'oRot', sx: 'oSx', sy: 'oSy', op: 'oOp' };
+const toUI = (p, v) => p === 'sx' || p === 'sy' || p === 'op' ? Math.round(v * 100) : Math.round(v);
+const fromUI = (p, v) => p === 'sx' || p === 'sy' || p === 'op' ? v / 100 : v;
+function syncObjPanel() {
+  const o = curObj();
+  $('objPanel').hidden = !o; $('charPanel').hidden = !!o;
+  if (!o) return;
+  const st = OB().stateAt(o, frame);
+  for (const p in PROP_IN) { const el = $(PROP_IN[p]); if (document.activeElement !== el) el.value = toUI(p, st[p]); }
+  for (const b of document.querySelectorAll('.kb')) {
+    const ks = o.tracks[b.dataset.p] || [], on = ks.some(k => k.f === frame);
+    b.classList.toggle('on', on); b.classList.toggle('has', ks.length > 0 && !on);
+    b.title = b.ariaLabel = on ? t('keyDel') : t('keyAdd');
+  }
+  if (document.activeElement !== $('oName')) $('oName').value = objName(o);
+  $('oColor').value = /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#ff4f2e';
+  $('oFront').setAttribute('aria-pressed', o.z >= 0); $('oFront').textContent = o.z >= 0 ? t('front') : t('behind');
+  $('oTextRow').hidden = o.kind !== 'text'; if (o.kind === 'text' && document.activeElement !== $('oText')) $('oText').value = o.text || '';
+  $('oImgRow').hidden = o.kind !== 'image';
+}
+for (const p in PROP_IN) $(PROP_IN[p]).addEventListener('change', e => {
+  const o = curObj(); if (!o || e.target.value === '') return; snapshot();
+  let v = fromUI(p, +e.target.value); if (p === 'op') v = Math.max(0, Math.min(1, v));
+  OB().setProp(o, p, frame, v); changed();
+});
+document.querySelector('.props').addEventListener('click', e => {
+  const b = e.target.closest('.kb'), o = curObj(); if (!b || !o) return;
+  const p = b.dataset.p, ks = o.tracks[p] || []; snapshot();
+  if (ks.some(k => k.f === frame)) { const v = OB().valueAt(o, p, frame); o.tracks[p] = ks.filter(k => k.f !== frame); if (!o.tracks[p].length) { delete o.tracks[p]; o.base[p] = v; } }
+  else OB().setKey(o, p, frame, OB().valueAt(o, p, frame));
+  changed();
+});
+$('oName').addEventListener('change', e => { const o = curObj(); if (!o) return; snapshot(); o.name = e.target.value.trim(); changed(); });
+$('oText').addEventListener('input', e => { const o = curObj(); if (!o) return; o.text = e.target.value; draw(); renderLayers(); });
+$('oText').addEventListener('focus', () => snapshot());
+$('oColor').addEventListener('input', e => { const o = curObj(); if (!o) return; o.color = e.target.value; draw(); renderLayers(); });
+$('oColor').addEventListener('focus', () => snapshot());
+$('oFront').onclick = () => { const o = curObj(); if (!o) return; snapshot(); o.z = o.z >= 0 ? -1 : 1; changed(); };
+function fillMotions() { $('oMotion').innerHTML = OB().MOTIONS.map(m => `<option value="${m}">${t('mot.' + m)}</option>`).join(''); }
+$('oApply').onclick = () => {
+  const o = curObj(); if (!o) return; snapshot();
+  const end = OB().applyMotion(o, $('oMotion').value, { start: frame, fps: P.fps, width: P.width, ctx });
+  if (end + 1 > P.length) P.length = Math.min(600, end + 1);
+  changed(true); play();
+};
+$('oClear').onclick = () => { const o = curObj(); if (!o) return; snapshot(); const st = OB().stateAt(o, frame); o.tracks = {}; Object.assign(o.base, st); changed(); };
+function fillBg() { $('bgKind').innerHTML = OB().BGS.map(b => `<option value="${b}">${t('bg.' + b)}</option>`).join(''); }
+$('bgKind').addEventListener('change', e => { snapshot(); P.bgKind = e.target.value; changed(); });
+
+// ---- local words for the character motion parser ----
 // The model's parser reads English words; these local words are mapped to them first.
 const AI_LOCAL = {
   walk: 'idz idzie idziesz chodz chodzi chodzenie spacer spaceruje marsz maszeruje krok kroki marche marcher marchez promenade geh gehe gehen geht spazieren',
@@ -629,18 +799,17 @@ function aiWords(s) {
   for (const m of ['fast', 'slow', 'big', 'small']) own[aiNorm(t('mod.' + m))] = m;
   return aiNorm(s).split(/[^a-z]+/).filter(Boolean).map(w => own[w] || AI_MAP[w] || w).join(' ');
 }
+// ---- AI sheet: write what should happen; the self-trained models build and animate the scene ----
 let aiStage = true, aiMode = 'replace', aiText = '';
 
 function openAI() {
   stop();
-  const ai = window.Animator.ai;
   sheet(t('aiTitle'), []);
-  if (!ai) { msg(t('aiMissing')); return; }
-  const moves = ai.labels.map(l => `<button data-w="${l}">${t('move.' + l)}</button>`).join('');
+  const ex = [1, 2, 3, 4, 5].map(i => t('aiEx' + i));
   $('shBody').innerHTML = `<div id="aiBox">
-    <textarea id="aiPrompt" aria-label="${t('aiTitle')}" placeholder="${t('aiPh')}"></textarea>
-    <div class="chips">${moves}</div>
-    <div class="chips"><button data-w="fast">${t('mod.fast')}</button><button data-w="slow">${t('mod.slow')}</button><button data-w="big">${t('mod.big')}</button><button data-w="small">${t('mod.small')}</button></div>
+    <textarea id="aiPrompt" aria-label="${t('aiTitle')}" placeholder="${esc(t('aiPh'))}"></textarea>
+    <p class="note">${t('aiTry')}</p>
+    <div class="chips">${ex.map(s => `<button data-ex="${esc(s)}">${esc(s)}</button>`).join('')}</div>
     <div class="row"><select id="aiMode" aria-label="${t('aiWhere')}"><option value="replace">${t('aiReplace')}</option><option value="add">${t('aiAdd')}</option></select>
       <button id="aiStage" aria-pressed="${aiStage}" title="${t('aiStageT')}">${t('aiStage')}</button></div>
     <button id="aiGo" class="pri">${t('aiGo')}</button>
@@ -648,34 +817,99 @@ function openAI() {
   const pr = $('aiPrompt'); pr.value = aiText; $('aiMode').value = aiMode;
   pr.addEventListener('input', () => { aiText = pr.value; });
   pr.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runAI(); } });
-  $('aiBox').addEventListener('click', e => {
-    const b = e.target.closest('button[data-w]'); if (!b) return;
-    const w = b.dataset.w, isMod = ['fast', 'slow', 'big', 'small'].includes(w);
-    const word = isMod ? t('mod.' + w).toLowerCase() : t('move.' + w).toLowerCase();
-    pr.value = (pr.value.trim() ? pr.value.trim() + (isMod ? ' ' : t('aiThen')) : '') + word; aiText = pr.value; pr.focus();
-  });
+  $('aiBox').addEventListener('click', e => { const b = e.target.closest('button[data-ex]'); if (!b) return; pr.value = aiText = b.dataset.ex; pr.focus(); });
   $('aiMode').onchange = e => { aiMode = e.target.value; };
   $('aiStage').onclick = e => { aiStage = !aiStage; e.currentTarget.setAttribute('aria-pressed', aiStage); };
   $('aiGo').onclick = runAI;
   setTimeout(() => pr.focus(), 50);
 }
 
+function readScene(text) {
+  let sc = null;
+  try { if (window.AnimatorSceneAI) sc = window.AnimatorSceneAI.parse(text); } catch (e) { console.warn('Scene AI failed', e); }
+  if (!sc || (!sc.objects?.length && !sc.background)) sc = OB().readSentence(text);
+  const ai = window.Animator.ai;
+  if (!sc.objects?.length && !sc.background && ai) {      // plain move words for the character ("walk then jump")
+    const parts = ai.parse(aiWords(text));
+    if (parts.length) sc = { background: null, unknown: [], objects: [{ kind: 'character', motions: parts.map(p => ({ type: p.label, speed: p.speed > 1 ? 'fast' : p.speed < 1 ? 'slow' : 'normal' })) }] };
+  }
+  return sc;
+}
+
 function runAI() {
-  const ai = window.Animator.ai, text = $('aiPrompt').value;
-  const parts = ai.parse(aiWords(text));
-  if (!parts.length) { msg(t('aiNone', { w: ai.labels.map(l => t('move.' + l).toLowerCase()).join(', ') })); return; }
-  const add = aiMode === 'add' && P.keys.length;
-  const last = add ? P.keys[P.keys.length - 1] : null;
-  const startFrame = add ? last.frame + 6 : 0;          // 6 frames for the AI to blend into the new move
-  const r = ai.generateKeys(aiWords(text), { startFrame, x: add ? last.pose.x : 220, stage: aiStage ? P.width : 0 });
-  if (r.error || !r.keys.length) { msg(r.error || t('aiNone', { w: '' })); return; }
-  if (r.length > 600) { msg(t('aiLong')); return; }
+  const text = $('aiPrompt').value.trim(); if (!text) return;
+  const sc = readScene(text);
+  if (!sc.objects?.length && !sc.background) { msg(t('aiNone2')); return; }
+  const r = buildScene(sc, aiMode === 'add');
+  if (r === 'long') { msg(t('aiLong')); return; }
+  closeSheet(); play();
+  if (sc.unknown?.length) toast(t('aiUnknown', { w: sc.unknown.slice(0, 6).join(', ') }));
+}
+
+const SKY = ['sun', 'cloud', 'bird'], GROUND = ['tree', 'car', 'box'];
+function buildScene(sc, add) {
+  const O = OB(), ai = window.Animator.ai, before = JSON.stringify(P);
   snapshot();
-  if (add) { P.keys.push(...r.keys); P.length = Math.max(P.length, r.length); }
-  else { P.keys = r.keys; P.length = r.length; P.loop = false; }
-  P.fps = r.fps; sortKeys();
-  frame = startFrame; changed(true); closeSheet();
-  play();
+  const start = add ? P.length : 0, objs = sc.objects || [];
+  const chars = objs.filter(o => o.kind === 'character'), others = objs.filter(o => o.kind !== 'character');
+  if (!add) { P.objects = []; P.loop = false; P.charHidden = !chars.length; P.bgKind = 'plain'; }
+  else if (chars.length) P.charHidden = false;
+  if (sc.background) {
+    if (sc.background.kind === 'color' || !O.BGS.includes(sc.background.kind)) { P.bgKind = 'plain'; if (sc.background.color) P.background = sc.background.color; }
+    else P.bgKind = sc.background.kind;
+  }
+  let end = start;
+  if (chars.length && ai) {
+    const ms = chars[0].motions.filter(m => ai.labels.includes(m.type));
+    const words = ms.map(m => (m.speed === 'fast' ? 'fast ' : m.speed === 'slow' ? 'slow ' : '') + m.type).join(' then ') || 'idle';
+    const last = add && P.keys.length ? P.keys[P.keys.length - 1] : null;
+    const g = ai.generateKeys(words, { startFrame: start + (last ? 6 : 0), x: last ? last.pose.x : (others.length ? 140 : 220), stage: aiStage ? P.width : 0 });
+    if (!g.error) {
+      if (add) P.keys.push(...g.keys); else P.keys = g.keys;
+      sortKeys(); P.fps = g.fps; end = Math.max(end, g.length);
+    }
+  }
+  const fps = P.fps || 12, list = [];
+  for (const d of others) for (let c = 0; c < Math.min(10, d.count || 1); c++) list.push([d, c]);
+  list.forEach(([d, c], i) => {
+    const kind = O.KINDS.includes(d.kind) ? d.kind : 'ball';
+    const size = (O.SIZES[kind] || 80) * (d.size === 'big' ? 1.5 : d.size === 'small' ? 0.6 : 1);
+    const x = Math.round(P.width * (i + 1 + (chars.length ? 0.6 : 0)) / (list.length + 1 + (chars.length ? 0.6 : 0)));
+    const o = O.make(kind, { x, y: 200, size, color: d.color, text: d.text });
+    o.name = '';
+    const mt = (d.motions || []).filter(m => O.MOTIONS.includes(m.type));
+    const drops = mt.some(m => m.type === 'bounce' || m.type === 'fall');
+    if (SKY.includes(kind)) o.base.y = kind === 'sun' ? 80 : 70 + (i % 3) * 30;
+    else if (drops) o.base.y = 90;
+    else if (kind === 'fish') o.base.y = 240;
+    else if (kind === 'text') o.base.y = 110;
+    else o.base.y = O.FLOOR - O.half(o, ctx)[1];
+    if (kind === 'sun' || kind === 'cloud' || kind === 'tree') o.z = -1;
+    if (kind === 'car' && !mt.length) mt.push({ type: 'move', dir: 'right' });
+    if (kind === 'ball' && !mt.length) mt.push({ type: 'bounce' });
+    // things that travel start on the side they leave from
+    const dir = mt.find(m => ['move', 'roll', 'fly'].includes(m.type) || (m.type === 'bounce' && m.dir))?.dir;
+    if (dir === 'right') o.base.x = Math.round(P.width * 0.15 + c * 20); else if (dir === 'left') o.base.x = Math.round(P.width * 0.85 - c * 20);
+    if (kind === 'car' || kind === 'fish') o.base.sx = dir === 'left' ? -1 : 1;
+    if (c && !SKY.includes(kind) && !GROUND.includes(kind)) o.base.y += (c % 2 ? 1 : -1) * Math.ceil(c / 2) * 45;
+    if (dir === 'right') o.base.x -= c * 40; else if (dir === 'left') o.base.x += c * 40;
+    P.objects.push(o);
+    let f = start + c * Math.round(fps * 0.25);
+    for (const m of mt) f = O.applyMotion(o, m.type, { start: f, fps, width: P.width, ctx, speed: m.speed, dir: m.dir, times: m.times, height: m.height === 'high' ? 210 : m.height === 'low' ? 70 : undefined });
+    end = Math.max(end, f);
+  });
+  const len = Math.max(end + Math.round(fps * 0.5), start + fps * 2, add ? P.length : 0);
+  if (len > 600) { P = fixProject(JSON.parse(before)); undoS.pop(); return 'long'; }
+  P.length = len; frame = start;
+  selObj = P.objects.length && !chars.length ? P.objects[P.objects.length - 1].id : null;
+  changed(true);
+}
+
+let toastT;
+function toast(text) {
+  let el = $('toast');
+  if (!el) { el = document.createElement('div'); el.id = 'toast'; el.setAttribute('role', 'status'); document.body.append(el); }
+  el.textContent = text; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 6000);
 }
 $('aiBtn').onclick = openAI;
 
@@ -684,19 +918,19 @@ window.Animator = {
   format: 'animator/v1',
   registerInbetween(name, fn) { plugins[name] = fn; fillEase(); renderTimeline(); draw(); },
   get project() { return clone(P); },
-  poseAt: f => poseAt(P, f), fk: q => fk(P, q), bake: () => bake(), lerpPose
+  poseAt: f => poseAt(P, f), fk: q => fk(P, q), bake: () => bake(), lerpPose, redraw: () => draw()
 };
 
 // ---- boot ----
 function start(saved) {
   let p = saved?.p;
   if (!p) try { p = JSON.parse(localStorage.getItem('animator.project.v1')); } catch {}
-  P = p && p.format === 'animator/v1' ? p : sampleProject();
+  P = fixProject(p && p.format === 'animator/v1' ? p : sampleProject());
   frame = Math.min(saved?.frame ?? 0, P.length - 1);
-  fillEase(); syncFields(); changed();
+  fillEase(); fillBg(); fillMotions(); syncFields(); changed();
   new ResizeObserver(fit).observe($('stage'));
   window.claude?.hot?.snapshot?.(() => ({ p: P, frame }));
-  window.I18N?.onChange(() => { fillEase(); syncFields(); changed(); closeSheet(); $('play').setAttribute('aria-label', playing ? t('pause') : t('play')); });
+  window.I18N?.onChange(() => { fillEase(); fillBg(); fillMotions(); syncFields(); changed(); closeSheet(); $('play').setAttribute('aria-label', playing ? t('pause') : t('play')); });
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 }
