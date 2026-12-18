@@ -85,7 +85,7 @@ def gen(label, t, rng, speed=1.0, amount=1.0, canonical=False):
         for s, o in (('R', 0.0), ('L', PI)):
             p = ph + o
             A[:, IDX['thigh' + s]] = PI / 2 - 0.05 * (1 if s == 'R' else -1) - L * np.sin(p) - (0.15 if run else 0.0)
-            knee = (1.35 if run else 0.75) * am * v() * np.maximum(0, np.sin(p - 0.6 * PI)) ** 1.2 + 0.08
+            knee = (1.35 if run else 0.75) * am * v() * np.maximum(0, np.sin(p + 0.6 * PI)) ** 1.2 + 0.08  # bends while the leg swings forward
             A[:, IDX['shin' + s]] = knee
             footPitch[:, 0 if s == 'L' else 1] = 0.25 * np.sin(p + 0.3)
             arm = (0.75 if run else 0.45) * am * v()
@@ -272,7 +272,10 @@ def foot_lock_x(A, y, x_nominal, momentum=True, tol=2.5):
     for i in range(1, len(A)):
         both = contact[i] & contact[i - 1]
         if both.any():
-            step = (P[i - 1, both, 0] - P[i, both, 0]).mean()
+            # A swinging foot passes within a pixel or two of the floor, so several points can
+            # look planted. The one that really is planted agrees with the body's own travel.
+            s = P[i - 1, both, 0] - P[i, both, 0]
+            step = s[np.abs(s - (x_nominal[i] - x_nominal[i - 1])).argmin()]
             v = step
         elif momentum and contact[:i].any():
             step = v

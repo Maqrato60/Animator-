@@ -171,12 +171,15 @@
   function lockFeet(fr, tol = 2.5) {
     const P = fr.map(legPoints), xs = fr.map(q => q.x);
     for (let i = 1; i < fr.length; i++) {
-      let sum = 0, n = 0;
+      // a swinging foot passes just above the floor: of the points that touch it, the planted
+      // one is the one that agrees with the model's own travel (same rule as foot_lock_x in ai/motions.py)
+      const own = xs[i] - xs[i - 1]; let step = null;
       for (let k = 0; k < 4; k++) {
-        if (P[i][k][1] + fr[i].y >= GROUND - tol && P[i - 1][k][1] + fr[i - 1].y >= GROUND - tol) { sum += P[i - 1][k][0] - P[i][k][0]; n++; }
+        if (P[i][k][1] + fr[i].y < GROUND - tol || P[i - 1][k][1] + fr[i - 1].y < GROUND - tol) continue;
+        const s = P[i - 1][k][0] - P[i][k][0];
+        if (step === null || Math.abs(s - own) < Math.abs(step - own)) step = s;
       }
-      const step = n ? sum / n : xs[i] - xs[i - 1];
-      fr[i].x = fr[i - 1].x + step;
+      fr[i].x = fr[i - 1].x + (step === null ? own : step);
     }
     return fr;
   }

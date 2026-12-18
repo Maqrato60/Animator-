@@ -1,5 +1,8 @@
 """Exports both trained models to web/ai-weights.js (int16/int8 weights, per-row scales),
-so the apps can run them offline from plain JavaScript."""
+so the apps can run them offline from plain JavaScript.
+
+    python export.py ../web/ai-weights.js VERSION DECODER_BITS DIR_WITH_PT_FILES
+"""
 import base64, json, sys
 import numpy as np
 import torch
@@ -23,8 +26,10 @@ def layers(mods, bits):
 
 
 if __name__ == '__main__':
-    ib = Net(); ib.load_state_dict(torch.load('/home/claude/data/inbetween.pt'))
-    tm = CVAE(); tm.load_state_dict(torch.load('/home/claude/data/text2motion.pt'))
+    data = sys.argv[4]
+    sd = torch.load(f'{data}/inbetween.pt', map_location='cpu')
+    ib = Net(sd['l.0.weight'].shape[0], len(sd) // 2); ib.load_state_dict(sd)
+    tm = CVAE(); tm.load_state_dict(torch.load(f'{data}/text2motion.pt', map_location='cpu'))
     spec = {'version': sys.argv[2] if len(sys.argv) > 2 else '1', 'bones': BONES, 'rest': [float(v) for v in REST_VEC],
             'labels': LABELS, 'fps': 12, 'frames': F, 'latent': Z,
             'inbetween': layers(list(ib.l), 16),

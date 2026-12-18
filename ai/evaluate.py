@@ -1,38 +1,45 @@
-"""Measures the in-betweener on held-out clips: average joint position error in
-pixels, compared with the editor's linear and smooth in-betweening."""
-import numpy as np, torch
-from motions import BONES, IDX
-from train_inbetween import sample, Net, wrap
+"""Compares in-betweeners on held-out clips: average joint position error in pixels.
 
-PARENT = {'hips': None, 'spine': 'hips', 'neck': 'spine', 'head': 'neck', 'armL': 'spine', 'foreL': 'armL',
-          'armR': 'spine', 'foreR': 'armR', 'thighL': 'hips', 'shinL': 'thighL', 'footL': 'shinL',
-          'thighR': 'hips', 'shinR': 'thighR', 'footR': 'shinR'}
-LENS = {'hips': 0, 'spine': 70, 'neck': 14, 'head': 34, 'armL': 44, 'foreL': 40, 'armR': 44, 'foreR': 40,
-        'thighL': 56, 'shinL': 54, 'footL': 20, 'thighR': 56, 'shinR': 54, 'footR': 20}
+    python evaluate.py CLIPS.npz weights.js [weights.js ...]
 
-
-def joints(P):
-    g, end, out = {}, {}, []
-    for b in BONES:
-        a = P[:, 2 + IDX[b]]
-        par = PARENT[b]
-        g[b] = a if par is None else g[par] + a
-        s = P[:, :2] if par is None else end[par]
-        end[b] = s + LENS[b] * np.stack([np.cos(g[b]), np.sin(g[b])], 1)
-        out.append(end[b])
-    return np.stack(out, 1)
+Reads the exported weights, i.e. exactly what the apps run.
+"""
+import base64, json, sys
+import numpy as np
+import torch
+from train_inbetween import Bank, apply, base, features, joint_error, smooth
 
 
-def err(P, G):
-    return np.linalg.norm(joints(P) - joints(G), axis=2).mean()
+def load_js(path, net='inbetween'):
+    s = open(path, encoding='utf8').read()
+    spec = json.loads(s[s.index('{'):s.rindex('}') + 1])
+    arr = lambda b, t: np.frombuffer(base64.b64decode(b), t)
+    out = []
+    for l in spec[net]:
+        q = arr(l['q'], np.int8 if l['bits'] == 8 else np.int16).reshape(l['out'], l['in'])
+        out.append((torch.tensor(q * arr(l['s'], np.float32)[:, None].astype(np.float64), dtype=torch.float32),
+                    torch.tensor(arr(l['b'], np.float32).copy())))
+    return out
+
+
+def run(layers, x):
+    for i, (W, b) in enumerate(layers):
+        x = x @ W.T + b
+        if i < len(layers) - 1:
+            x = torch.nn.functional.silu(x)
+    return x
 
 
 if __name__ == '__main__':
-    test = np.load('/home/claude/data/test.npz')['clips']
-    X, Y, (A, B, G, Bs, t) = sample(test, 50000, np.random.default_rng(7))
-    net = Net(); net.load_state_dict(torch.load('/home/claude/data/inbetween.pt'))
-    with torch.no_grad():
-        R = net(torch.tensor(X)).numpy()
-    lin = A.copy(); lin[:, :2] += (B[:, :2] - A[:, :2]) * t[:, None]; lin[:, 2:] += wrap(B[:, 2:] - A[:, 2:]) * t[:, None]
-    ai = Bs.copy(); ai[:, :2] += R[:, :2] * 100; ai[:, 2:] += R[:, 2:]
-    print(f'joint error (px): linear {err(lin, G):.2f}  smooth {err(Bs, G):.2f}  AI {err(ai, G):.2f}')
+    k, G = Bank(sys.argv[1], 'cpu').sample(50000, torch.Generator().manual_seed(7), flip=False)
+    A, B, t, gap = k[0], k[1], k[8], k[9]
+    Bs = base(A, B, smooth(t))
+    P = {'linear': base(A, B, t), 'smooth': Bs}
+    for p in sys.argv[2:]:
+        P[p] = apply(Bs, run(load_js(p), features(*k)))
+    masks = {'all': gap > 0, 'gap < 0.5 s': gap < 0.5, 'gap >= 0.5 s': gap >= 0.5,
+             'moving (A and B differ)': (A - B)[:, 2:].abs().mean(1) > 0.15}
+    print(f'joint error in px on {sys.argv[1]}')
+    print(' ' * 34 + ''.join(f'{m:>26}' for m in masks))
+    for n, p in P.items():
+        print(f'{n[-34:]:34}' + ''.join(f'{joint_error(p[m], G[m]).item():26.2f}' for m in masks.values()))
