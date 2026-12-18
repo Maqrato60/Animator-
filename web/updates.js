@@ -54,18 +54,26 @@
     window.open(url, '_blank');
   }
 
-  async function install(version, release) {
-    const asset = (release.assets || []).find(a => a.name === ASSET[platform]);
-    if (platform === 'windows' && asset) {
-      const t = show(t('upDownloading', { v: version }), t('upRestart'));
-      const bar = document.createElement('div'); bar.className = 'bar'; bar.innerHTML = '<i></i>'; t.append(bar);
-      try {
-        await window.AnimatorDesktop.installUpdate(asset.browser_download_url, p => { bar.firstChild.style.width = Math.round(p * 100) + '%'; });
-      } catch (e) {
-        show(t('upFailed'), String(e?.message || e), [[t('upPage'), () => window.AnimatorDesktop.openExternal(release.html_url)], [t('close'), hide]]);
-      }
-      return;
+  const assetOf = rel => (rel.assets || []).find(a => a.name === ASSET[platform]);
+
+  // Windows: download in the background inside the app, then offer a restart. Never opens a browser.
+  async function windowsUpdate(version, asset) {
+    const D = window.AnimatorDesktop;
+    if (!D.downloadUpdate) return D.installUpdate(asset.browser_download_url);
+    const box = show(t('upDownloading', { v: version }), t('upBg'), [[t('upLater'), hide]]);
+    const bar = document.createElement('div'); bar.className = 'bar'; bar.innerHTML = '<i></i>'; box.append(bar);
+    const pct = document.createElement('div'); pct.className = 's'; box.append(pct);
+    try {
+      await D.downloadUpdate(asset.browser_download_url, version, p => { bar.firstChild.style.width = Math.round(p * 100) + '%'; pct.textContent = Math.round(p * 100) + '%'; });
+      show(t('upReady', { v: version }), t('upReadySub'), [[t('upLater'), hide], [t('upRestartNow'), () => { show(t('upInstalling'), t('upRestart')); D.applyUpdate(); }, true]]);
+    } catch (e) {
+      show(t('upDlFail'), t('upNet'), [[t('close'), hide], [t('upRetry'), () => windowsUpdate(version, asset), true]]);
     }
+  }
+
+  async function install(version, release) {
+    const asset = assetOf(release);
+    if (platform === 'windows' && asset) return windowsUpdate(version, asset);
     if (platform === 'android' && asset) {
       show(t('upApk'), t('upApkSub'), [[t('close'), hide]]);
       return openUrl(asset.browser_download_url);
@@ -78,11 +86,14 @@
   async function check() {
     show(t('upChecking'), t('upYouHave', { v: current }));
     try {
-      const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
+      // newest release that really has the file for this device (a half-finished build is skipped)
+      const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=10`, { headers: { Accept: 'application/vnd.github+json' } });
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      const rel = await r.json();
-      const latest = String(rel.tag_name || '').replace(/^v/, '');
+      const list = (await r.json()).filter(x => !x.draft && !x.prerelease && (platform === 'ios' || assetOf(x)));
+      list.sort((a, b) => isNewer(String(a.tag_name).replace(/^v/, ''), String(b.tag_name).replace(/^v/, '')) ? -1 : 1);
+      const rel = list[0], latest = rel ? String(rel.tag_name || '').replace(/^v/, '') : '';
       if (latest && isNewer(latest, current)) {
+        if (platform === 'windows') return windowsUpdate(latest, assetOf(rel));   // starts on its own, like Spotify
         show(t('upAvail', { v: latest }), t('upHave', { v: current }), [[t('upLater'), hide], [t('upUpdate'), () => install(latest, rel), true]]);
       } else {
         show(t('upToDate'), t('upVersion', { v: current }), [], 2500);
