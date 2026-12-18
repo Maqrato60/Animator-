@@ -93,7 +93,7 @@ Animator ist eine 2D-Animations-App mit einer Figur aus Knochen. Du legst ein pa
 <details>
 <summary>For developers</summary>
 
-- `web/`: the editor (plain HTML/JS, no build step). `i18n.js` holds the four languages, `updates.js` the update check.
+- `web/`: the editor source shared by all apps (plain HTML/JS, no build step). It ships only inside the installed apps. `i18n.js` holds the four languages, `updates.js` the update check.
 - Android and iPhone: Capacitor wraps `web/` (`capacitor.config.json`); `android/` and `ios/` are generated in CI.
 - Windows: Electron in `desktop/`, Squirrel installer with an animated splash (`desktop/build/make_installer_art.py`).
 - `.github/workflows/build.yml` builds every app on each push to `main` and publishes a release tagged `v0.1.<run>`.
