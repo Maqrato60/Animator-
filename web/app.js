@@ -66,7 +66,7 @@ function sampleProject() {
 }
 
 function blankProject() {
-  const p = { format: 'animator/v1', name: 'Untitled', width: 640, height: 480, fps: 12, length: 24, loop: false, background: '#fbf7ef', skeleton: { bones: sortBones(defaultBones()) }, keys: [] };
+  const p = { format: 'animator/v1', name: t('untitled'), width: 640, height: 480, fps: 12, length: 24, loop: false, background: '#fbf7ef', skeleton: { bones: sortBones(defaultBones()) }, keys: [] };
   p.keys = [{ frame: 0, ease: 'smooth', pose: restPose(p) }];
   return p;
 }
@@ -90,7 +90,8 @@ const EASES = {
   out: t => 1 - (1 - t) * (1 - t),
   step: () => 0
 };
-const EASE_NAMES = { linear: 'Linear', smooth: 'Smooth (ease in and out)', in: 'Ease in (speed up)', out: 'Ease out (slow down)', step: 'Hold (jump at next key)' };
+const t = (k, v) => window.I18N ? I18N.t(k, v) : k;
+const EASE_KEYS = ['linear', 'smooth', 'in', 'out', 'step'];
 const plugins = {};
 
 function lerpPose(a, b, t) {
@@ -248,7 +249,7 @@ function draw() {
   }
   const kf = keyAt(frame);
   ctx.font = `700 ${13 * hs}px Manrope, sans-serif`; ctx.fillStyle = kf ? '#ff4f2e' : 'rgba(0,0,0,.45)';
-  ctx.fillText(kf ? 'Keyframe' : 'In-between (editing adds a key)', 12 * hs, 22 * hs);
+  ctx.fillText(kf ? t('keyframe') : t('inbetween'), 12 * hs, 22 * hs);
 }
 
 // ---- pointer editing ----
@@ -349,7 +350,7 @@ function goto(f) { if (playing) stop(); frame = (f + P.length) % P.length; chang
 let t0 = 0, raf = 0;
 function play() {
   playing = true; t0 = performance.now() - frame * 1000 / P.fps;
-  $('playIco').innerHTML = '<path d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor"/>'; $('play').setAttribute('aria-label', 'Pause');
+  $('playIco').innerHTML = '<path d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor"/>'; $('play').setAttribute('aria-label', t('pause'));
   const tick = now => {
     if (!playing) return;
     let f = Math.floor((now - t0) * P.fps / 1000);
@@ -361,7 +362,7 @@ function play() {
 }
 function stop() {
   playing = false; cancelAnimationFrame(raf);
-  $('playIco').innerHTML = '<path d="M7 4v16l13-8z" fill="currentColor"/>'; $('play').setAttribute('aria-label', 'Play');
+  $('playIco').innerHTML = '<path d="M7 4v16l13-8z" fill="currentColor"/>'; $('play').setAttribute('aria-label', t('play'));
   draw();
 }
 $('play').onclick = () => playing ? stop() : play();
@@ -388,7 +389,7 @@ $('resetPose').onclick = () => editPose(q => { const r = restPose(P, q.x, q.y); 
 
 // selected bone rotation slider
 function syncSel() {
-  const b = bone(sel); $('bone').textContent = b.name;
+  const b = bone(sel); $('bone').textContent = t('bone.' + b.id) === 'bone.' + b.id ? b.name : t('bone.' + b.id);
   const q = poseAt(P, frame);
   const deg = Math.round(wrap(q.r[sel] ?? 0) * 180 / PI);
   if (document.activeElement !== $('rot')) $('rot').value = deg;
@@ -404,9 +405,9 @@ $('rot').addEventListener('change', () => { rotSnap = false; });
 // in-between select
 function fillEase() {
   const es = $('ease');
-  es.innerHTML = Object.entries(EASE_NAMES).map(([v, n]) => `<option value="${v}">${n}</option>`).join('') +
+  es.innerHTML = EASE_KEYS.map(v => `<option value="${v}">${t('ease.' + v)}</option>`).join('') +
     (Object.keys(plugins).length ? Object.keys(plugins).map(n => `<option value="plugin:${n.replace(/[^\w.-]/g, '')}">AI: ${n.replace(/[^\w .-]/g, '')}</option>`).join('')
-      : '<option value="plugin:ai" disabled>AI in-between (coming in step 4)</option>');
+      : `<option value="plugin:ai" disabled>${t('ease.ai')}</option>`);
 }
 $('ease').addEventListener('change', e => {
   let ek = null; for (const x of P.keys) if (x.frame <= frame) ek = x;
@@ -416,11 +417,11 @@ $('ease').addEventListener('change', e => {
 // scene fields
 function syncFields() {
   $('name').value = P.name; $('fps').value = P.fps; $('len').value = P.length; $('bg').value = P.background;
-  $('loop').setAttribute('aria-pressed', P.loop); $('loop').textContent = P.loop ? 'On' : 'Off';
+  $('loop').setAttribute('aria-pressed', P.loop); $('loop').textContent = P.loop ? t('on') : t('off');
   if (frame >= P.length) frame = P.length - 1;
   fit();
 }
-$('name').addEventListener('change', e => { snapshot(); P.name = e.target.value.trim() || 'Untitled'; changed(); });
+$('name').addEventListener('change', e => { snapshot(); P.name = e.target.value.trim() || t('untitled'); changed(); });
 $('fps').addEventListener('change', e => { snapshot(); P.fps = Math.max(1, Math.min(60, Math.round(+e.target.value) || 12)); changed(true); });
 $('len').addEventListener('change', e => {
   snapshot(); const n = Math.max(2, Math.min(600, Math.round(+e.target.value) || 24));
@@ -459,18 +460,18 @@ const closeSheet = () => { $('sheet').classList.remove('open'); $('out').innerHT
 $('shX').onclick = closeSheet;
 $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) closeSheet(); });
 addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
-$('expBtn').onclick = () => { stop(); sheet('Export', [
-  ['gif', 'Animated GIF', `${P.width}×${P.height}, loops`],
-  ['gifS', 'Small GIF', `${P.width / 2}×${P.height / 2}, for chats`],
-  ['vid', 'Video', 'MP4 or WebM, 3 loops'],
-  ['bake', 'Pose data', 'Every frame as numbers (for AI training)']
+$('expBtn').onclick = () => { stop(); sheet(t('export'), [
+  ['gif', t('gif'), t('gifSub', { w: P.width, h: P.height })],
+  ['gifS', t('gifS'), t('gifSSub', { w: P.width / 2, h: P.height / 2 })],
+  ['vid', t('vid'), t('vidSub')],
+  ['bake', t('bake'), t('bakeSub')]
 ]); };
-$('fileBtn').onclick = () => { stop(); sheet('File', [
-  ['save', 'Save project', 'Download as .json'],
-  ['open', 'Open project', 'Load a .json file'],
-  ['copy', 'Copy project JSON', 'To paste somewhere safe'],
-  ['sample', 'Load the walk cycle', 'Example animation'],
-  ['new', 'New project', 'Blank, standing pose']
+$('fileBtn').onclick = () => { stop(); sheet(t('file'), [
+  ['save', t('save'), t('saveSub')],
+  ['open', t('open'), t('openSub')],
+  ['copy', t('copy'), t('copySub')],
+  ['sample', t('sample'), t('sampleSub')],
+  ['new', t('new'), t('newSub')]
 ]); };
 $('shBody').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -494,8 +495,8 @@ async function offer(filename, data, preview) {
   if (window.AnimatorDesktop) {
     try {
       const r = await window.AnimatorDesktop.save(filename, await toBytes(data));
-      msg(r.status === 'saved' ? `Saved to ${r.path}` : 'Not saved.');
-    } catch (e) { msg('Could not save: ' + (e?.message || e)); }
+      msg(r.status === 'saved' ? t('savedTo', { f: r.path }) : t('notSaved2'));
+    } catch (e) { msg(t('cantSave', { e: e?.message || e })); }
     return;
   }
   // Android / iPhone app (Capacitor): write to the app cache, then the system share sheet
@@ -504,22 +505,21 @@ async function offer(filename, data, preview) {
   if (cap?.isNativePlatform?.() && cap.Plugins?.Filesystem && cap.Plugins?.Share) {
     try {
       const w = await cap.Plugins.Filesystem.writeFile({ path: filename, data: toB64(await toBytes(data)), directory: 'CACHE' });
-      msg('Choose where to save it.');
+      msg(t('chooseWhere'));
       await cap.Plugins.Share.share({ title: filename, files: [w.uri] });
-      msg(`Shared ${filename}.`);
-    } catch (e) { msg(/cancel/i.test(e?.message || '') ? 'Not saved.' : 'Could not save: ' + (e?.message || e)); }
+      msg(t('shared', { f: filename }));
+    } catch (e) { msg(/cancel/i.test(e?.message || '') ? t('notSaved2') : t('cantSave', { e: e?.message || e })); }
     return;
   }
   if (downloads) {
-    try { await downloads.save({ filename, data }); msg(`Saved ${filename}.`); return; }
+    try { await downloads.save({ filename, data }); msg(t('saved', { f: filename })); return; }
     catch (err) {
-      if (err?.code === 'declined') { msg('Not saved. You can try again.'); return; }
-      if (err?.code === 'host_unavailable') msg('This app cannot save files. Open the page in your browser to save it' + (preview ? ', or long-press the picture above.' : '.'));
-      else msg('Saving is not available here' + (preview ? '. Long-press the picture above to save it.' : '.'));
+      if (err?.code === 'declined') { msg(t('notSaved')); return; }
+      msg((err?.code === 'host_unavailable' ? t('hostNo') : t('noSave')) + (preview ? t('longPress') : ''));
       return;
     }
   }
-  msg('Saving is not available here' + (preview ? '. Long-press the picture above to save it.' : '.'));
+  msg(t('noSave') + (preview ? t('longPress') : ''));
 }
 function saveButton(label, fn) { const b = document.createElement('button'); b.className = 'pri'; b.textContent = label; b.onclick = fn; $('out').append(b); }
 
@@ -533,31 +533,31 @@ function renderFrames(s) {
 }
 async function exportGif(s) {
   $('shBody').querySelectorAll('button').forEach(b => b.disabled = true);
-  msg('Making GIF…'); progress(0);
+  msg(t('makingGif')); progress(0);
   await new Promise(r => setTimeout(r, 30));
   const { w, h, frames } = renderFrames(s);
   const bytes = await encodeGif(w, h, frames, Math.max(2, Math.round(100 / P.fps)), (i, n) => { progress(i / n); return new Promise(r => setTimeout(r)); });
   progress(null);
   const blob = new Blob([bytes], { type: 'image/gif' }), url = URL.createObjectURL(blob);
   $('out').innerHTML = ''; const img = new Image(); img.src = url; img.alt = 'Exported GIF preview'; $('out').append(img);
-  msg(`GIF ready: ${w}×${h}, ${P.length} frames, ${(bytes.length / 1024).toFixed(0)} KB.`);
+  msg(t('gifReady', { w, h, n: P.length, kb: (bytes.length / 1024).toFixed(0) }));
   const name = `${fileBase()}.gif`;
-  saveButton('Save GIF', () => offer(name, blob, true));
+  saveButton(t('saveGif'), () => offer(name, blob, true));
   $('shBody').querySelectorAll('button').forEach(b => b.disabled = false);
 }
 
 async function exportVideo() {
   const oc = document.createElement('canvas'); oc.width = P.width; oc.height = P.height;
-  if (!oc.captureStream || !window.MediaRecorder) { msg('This browser cannot record video. Use GIF instead.'); return; }
+  if (!oc.captureStream || !window.MediaRecorder) { msg(t('noVideo')); return; }
   const types = ['video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
   const type = types.find(t => MediaRecorder.isTypeSupported(t));
-  if (!type) { msg('This browser cannot record video. Use GIF instead.'); return; }
+  if (!type) { msg(t('noVideo')); return; }
   $('shBody').querySelectorAll('button').forEach(b => b.disabled = true);
   const c = oc.getContext('2d'), stream = oc.captureStream(P.fps), rec = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 4e6 });
   const chunks = []; rec.ondataavailable = e => e.data.size && chunks.push(e.data);
   const done = new Promise(r => rec.onstop = r);
   const total = P.length * 3;
-  msg('Recording video in real time…'); progress(0);
+  msg(t('recording')); progress(0);
   drawScene(c, P, poseAt(P, 0));
   rec.start();
   const start = performance.now();
@@ -570,8 +570,8 @@ async function exportVideo() {
   const ext = type.startsWith('video/mp4') ? 'mp4' : 'webm';
   const blob = new Blob(chunks, { type: type.split(';')[0] });
   $('out').innerHTML = ''; const v = document.createElement('video'); v.src = URL.createObjectURL(blob); v.controls = true; v.loop = true; v.muted = true; v.playsInline = true; $('out').append(v);
-  msg(`Video ready (${ext.toUpperCase()}, ${(blob.size / 1024).toFixed(0)} KB).`);
-  saveButton(`Save ${ext.toUpperCase()}`, () => offer(`${fileBase()}.${ext}`, blob));
+  msg(t('vidReady', { ext: ext.toUpperCase(), kb: (blob.size / 1024).toFixed(0) }));
+  saveButton(t('saveAs', { ext: ext.toUpperCase() }), () => offer(`${fileBase()}.${ext}`, blob));
   $('shBody').querySelectorAll('button').forEach(b => b.disabled = false);
 }
 
@@ -583,13 +583,13 @@ function bake(p = P) {
 function textOut(text, filename) {
   $('out').innerHTML = ''; const ta = document.createElement('textarea'); ta.readOnly = true; ta.value = text; ta.setAttribute('aria-label', 'Data'); $('out').append(ta);
   const row = document.createElement('div'); row.className = 'row'; $('out').append(row);
-  const cp = document.createElement('button'); cp.textContent = 'Copy';
-  cp.onclick = async () => { try { await navigator.clipboard.writeText(text); msg('Copied.'); } catch { ta.select(); msg('Select all and copy by hand.'); } };
-  const sv = document.createElement('button'); sv.className = 'pri'; sv.textContent = 'Save file'; sv.onclick = () => offer(filename, text);
+  const cp = document.createElement('button'); cp.textContent = t('copyBtn');
+  cp.onclick = async () => { try { await navigator.clipboard.writeText(text); msg(t('copied')); } catch { ta.select(); msg(t('copyHand')); } };
+  const sv = document.createElement('button'); sv.className = 'pri'; sv.textContent = t('saveFile'); sv.onclick = () => offer(filename, text);
   row.append(sv, cp);
 }
-function exportBake() { textOut(JSON.stringify(bake()), `${fileBase()}-poses.json`); msg(`${P.length} frames × ${P.skeleton.bones.length + 2} numbers.`); }
-function saveProject() { textOut(JSON.stringify(P, null, 1), `${fileBase()}.json`); msg('Project file. Save it, or copy it.'); }
+function exportBake() { textOut(JSON.stringify(bake()), `${fileBase()}-poses.json`); msg(t('bakeMsg', { n: P.length, c: P.skeleton.bones.length + 2 })); }
+function saveProject() { textOut(JSON.stringify(P, null, 1), `${fileBase()}.json`); msg(t('projMsg')); }
 function copyProject() { saveProject(); }
 $('openFile').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = ''; if (!f) return;
@@ -598,7 +598,7 @@ $('openFile').addEventListener('change', async e => {
     if (p.format !== 'animator/v1' || !p.skeleton?.bones?.length || !Array.isArray(p.keys)) throw 0;
     p.skeleton.bones = sortBones(p.skeleton.bones); p.keys.sort((a, b) => a.frame - b.frame);
     load(p);
-  } catch { msg('That file is not an Animator project.'); }
+  } catch { msg(t('notProject')); }
 });
 
 // ---- plugin API for the self-trained in-betweener (step 4) ----
@@ -618,6 +618,7 @@ function start(saved) {
   fillEase(); syncFields(); changed();
   new ResizeObserver(fit).observe($('stage'));
   window.claude?.hot?.snapshot?.(() => ({ p: P, frame }));
+  window.I18N?.onChange(() => { fillEase(); syncFields(); changed(); closeSheet(); $('play').setAttribute('aria-label', playing ? t('pause') : t('play')); });
 }
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 }

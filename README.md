@@ -1,10 +1,101 @@
-# Animator
+<p align="center"><img src="assets/icon-only.png" width="96" alt="Animator icon"></p>
 
-A 2D skeletal animation editor (English UI) that will get its own self-trained AI for in-betweening.
+<h1 align="center">Animator</h1>
 
-- `web/`: the editor itself (plain HTML/JS, no build step). Open `web/index.html` in a browser to run it.
-- Android and iPhone apps: Capacitor wraps `web/` (`capacitor.config.json`). The `android/` and `ios/` folders are generated in CI.
-- Windows app: Electron in `desktop/`.
-- `.github/workflows/build.yml` builds `Animator.apk`, `Animator-Setup.exe`, `Animator-Portable.exe` and `Animator-iPhone.ipa` on every push to `main` and attaches them to a GitHub release.
+<p align="center">
+  <b>2D animation app for Android, Windows and iPhone</b><br>
+  <a href="#english">English</a> · <a href="#polski">Polski</a> · <a href="#français">Français</a> · <a href="#deutsch">Deutsch</a>
+</p>
 
-Project format `animator/v1` and the AI plug-in hook (`Animator.registerInbetween`) are described at the top of `web/app.js`.
+<p align="center">
+  <a href="https://github.com/Maqrato60/Animator-/releases/latest/download/Animator.apk">Android (.apk)</a> ·
+  <a href="https://github.com/Maqrato60/Animator-/releases/latest/download/Animator-Setup.exe">Windows (installer)</a> ·
+  <a href="https://github.com/Maqrato60/Animator-/releases/latest/download/Animator-Portable.exe">Windows (portable)</a> ·
+  <a href="https://github.com/Maqrato60/Animator-/releases/latest/download/Animator-iPhone.ipa">iPhone (.ipa)</a>
+</p>
+
+---
+
+## English
+
+Animator is a 2D animation app built around a bone character. You set a few key poses and the app draws every frame in between. Everything runs offline on your device.
+
+**Features**
+- A 14-bone character you pose by dragging its joints, with IK for hands and feet
+- Timeline with keyframes, smooth, linear, ease and hold in-betweens, onion skin, undo and loops
+- Export to animated GIF, MP4 or WebM video, and project files
+- Checks for updates every time it starts; on Windows one click installs the update
+- Interface in English, Polish, French and German
+
+**Install**
+- **Android 7+:** download `Animator.apk`, open it and allow installs from this source.
+- **Windows 10/11:** run `Animator-Setup.exe`. If SmartScreen appears, click *More info* then *Run anyway*.
+- **iPhone 12 or newer:** install `Animator-iPhone.ipa` with Sideloadly and your Apple ID (a free Apple ID needs a reinstall every 7 days).
+
+**Coming next:** an AI trained from scratch only for animation, which fills in motion between your keyframes. No outside AI services.
+
+## Polski
+
+Animator to aplikacja do animacji 2D z postacią zbudowaną ze szkieletu. Ustawiasz kilka kluczowych póz, a aplikacja rysuje wszystkie klatki pomiędzy nimi. Wszystko działa bez internetu na Twoim urządzeniu.
+
+**Funkcje**
+- Postać z 14 kości, którą ustawiasz, przeciągając stawy, oraz tryb IK dla dłoni i stóp
+- Oś czasu z klatkami kluczowymi, płynne, liniowe i zatrzymane przejścia, onion skin, cofanie i pętle
+- Eksport do animowanego GIF-a, wideo MP4 lub WebM oraz plików projektu
+- Sprawdza aktualizacje przy każdym uruchomieniu; na Windows instalujesz je jednym kliknięciem
+- Interfejs po angielsku, polsku, francusku i niemiecku
+
+**Instalacja**
+- **Android 7+:** pobierz `Animator.apk`, otwórz go i zezwól na instalację z tego źródła.
+- **Windows 10/11:** uruchom `Animator-Setup.exe`. Jeśli pojawi się SmartScreen, kliknij *Więcej informacji*, a potem *Uruchom mimo to*.
+- **iPhone 12 lub nowszy:** zainstaluj `Animator-iPhone.ipa` przez Sideloadly i swoje Apple ID (przy darmowym Apple ID trzeba ją instalować ponownie co 7 dni).
+
+**Wkrótce:** AI wytrenowane od zera tylko do animacji, które samo uzupełni ruch między klatkami kluczowymi. Bez zewnętrznych usług AI.
+
+## Français
+
+Animator est une application d'animation 2D construite autour d'un personnage à squelette. Vous créez quelques poses clés et l'application dessine toutes les images intermédiaires. Tout fonctionne hors ligne sur votre appareil.
+
+**Fonctionnalités**
+- Un personnage à 14 os que vous posez en faisant glisser ses articulations, avec IK pour les mains et les pieds
+- Timeline avec images clés, intervalles fluides, linéaires, accélérés ou maintenus, pelure d'oignon, annulation et boucles
+- Export en GIF animé, vidéo MP4 ou WebM et fichiers de projet
+- Recherche les mises à jour à chaque démarrage ; sous Windows, un clic installe la mise à jour
+- Interface en anglais, polonais, français et allemand
+
+**Installation**
+- **Android 7+ :** téléchargez `Animator.apk`, ouvrez-le et autorisez l'installation depuis cette source.
+- **Windows 10/11 :** lancez `Animator-Setup.exe`. Si SmartScreen apparaît, cliquez sur *Informations complémentaires* puis *Exécuter quand même*.
+- **iPhone 12 ou plus récent :** installez `Animator-iPhone.ipa` avec Sideloadly et votre identifiant Apple (avec un identifiant gratuit, il faut réinstaller tous les 7 jours).
+
+**Bientôt :** une IA entraînée de zéro uniquement pour l'animation, qui complète le mouvement entre vos images clés. Aucun service d'IA externe.
+
+## Deutsch
+
+Animator ist eine 2D-Animations-App mit einer Figur aus Knochen. Du legst ein paar Schlüsselposen fest und die App zeichnet alle Bilder dazwischen. Alles läuft offline auf deinem Gerät.
+
+**Funktionen**
+- Eine Figur mit 14 Knochen, die du durch Ziehen der Gelenke posierst, mit IK für Hände und Füße
+- Zeitleiste mit Keyframes, weichen, linearen, beschleunigten und gehaltenen Zwischenbildern, Zwiebelschicht, Rückgängig und Schleifen
+- Export als animiertes GIF, MP4- oder WebM-Video und Projektdateien
+- Sucht bei jedem Start nach Updates; unter Windows installiert ein Klick das Update
+- Oberfläche auf Englisch, Polnisch, Französisch und Deutsch
+
+**Installation**
+- **Android 7+:** Lade `Animator.apk` herunter, öffne die Datei und erlaube Installationen aus dieser Quelle.
+- **Windows 10/11:** Starte `Animator-Setup.exe`. Wenn SmartScreen erscheint, klicke auf *Weitere Informationen* und dann *Trotzdem ausführen*.
+- **iPhone 12 oder neuer:** Installiere `Animator-iPhone.ipa` mit Sideloadly und deiner Apple-ID (mit einer kostenlosen Apple-ID muss die App alle 7 Tage neu installiert werden).
+
+**Demnächst:** Eine von Grund auf nur für Animation trainierte KI, die die Bewegung zwischen deinen Keyframes ergänzt. Keine externen KI-Dienste.
+
+---
+
+<details>
+<summary>For developers</summary>
+
+- `web/`: the editor (plain HTML/JS, no build step). `i18n.js` holds the four languages, `updates.js` the update check.
+- Android and iPhone: Capacitor wraps `web/` (`capacitor.config.json`); `android/` and `ios/` are generated in CI.
+- Windows: Electron in `desktop/`, Squirrel installer with an animated splash (`desktop/build/make_installer_art.py`).
+- `.github/workflows/build.yml` builds every app on each push to `main` and publishes a release tagged `v0.1.<run>`.
+- Project format `animator/v1` and the in-between plug-in hook (`Animator.registerInbetween`) are described at the top of `web/app.js`.
+</details>

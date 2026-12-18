@@ -6,6 +6,7 @@
   const current = window.ANIMATOR_VERSION || '0.0.0';
   const cap = window.Capacitor;
   const platform = window.AnimatorDesktop ? 'windows' : cap?.isNativePlatform?.() ? cap.getPlatform() : 'web';
+  const t = (k, v) => window.I18N ? I18N.t(k, v) : k;
   const ASSET = { windows: 'Animator-Setup.exe', android: 'Animator.apk', ios: 'Animator-iPhone.ipa' };
 
   const isNewer = (a, b) => {
@@ -56,38 +57,38 @@
   async function install(version, release) {
     const asset = (release.assets || []).find(a => a.name === ASSET[platform]);
     if (platform === 'windows' && asset) {
-      const t = show(`Downloading Animator ${version}`, 'The app restarts when the update is installed.');
+      const t = show(t('upDownloading', { v: version }), t('upRestart'));
       const bar = document.createElement('div'); bar.className = 'bar'; bar.innerHTML = '<i></i>'; t.append(bar);
       try {
         await window.AnimatorDesktop.installUpdate(asset.browser_download_url, p => { bar.firstChild.style.width = Math.round(p * 100) + '%'; });
       } catch (e) {
-        show('Update failed', String(e?.message || e), [['Open download page', () => window.AnimatorDesktop.openExternal(release.html_url)], ['Close', hide]]);
+        show(t('upFailed'), String(e?.message || e), [[t('upPage'), () => window.AnimatorDesktop.openExternal(release.html_url)], [t('close'), hide]]);
       }
       return;
     }
     if (platform === 'android' && asset) {
-      show('Downloading update', 'When it finishes, open Animator.apk to install it.', [['Close', hide]]);
+      show(t('upApk'), t('upApkSub'), [[t('close'), hide]]);
       return openUrl(asset.browser_download_url);
     }
     // iPhone: sideloaded apps cannot replace themselves; show the release page.
-    show(`Animator ${version} is ready`, 'Download the new .ipa and install it again with Sideloadly.', [['Close', hide]]);
+    show(t('upIos', { v: version }), t('upIosSub'), [[t('close'), hide]]);
     return openUrl(release.html_url);
   }
 
   async function check() {
-    show('Checking for updates…', `You have Animator ${current}`);
+    show(t('upChecking'), t('upYouHave', { v: current }));
     try {
       const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const rel = await r.json();
       const latest = String(rel.tag_name || '').replace(/^v/, '');
       if (latest && isNewer(latest, current)) {
-        show(`Update available: ${latest}`, `You have ${current}.`, [['Later', hide], ['Update', () => install(latest, rel), true]]);
+        show(t('upAvail', { v: latest }), t('upHave', { v: current }), [[t('upLater'), hide], [t('upUpdate'), () => install(latest, rel), true]]);
       } else {
-        show('Animator is up to date', `Version ${current}`, [], 2500);
+        show(t('upToDate'), t('upVersion', { v: current }), [], 2500);
       }
     } catch (e) {
-      show('Could not check for updates', 'Check your internet connection.', [], 3000);
+      show(t('upFail'), t('upNet'), [], 3000);
     }
   }
 

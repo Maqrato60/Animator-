@@ -1,0 +1,149 @@
+// Interface languages: English, Polski, Français, Deutsch.
+// HTML marks text with data-i18n (text), data-i18n-title, data-i18n-aria; scripts call I18N.t(key, vars).
+{
+  const S = {
+    en: {
+      undo: 'Undo (Ctrl+Z)', redo: 'Redo (Ctrl+Y)', file: 'File', export: 'Export', language: 'Language',
+      stage: 'Animation stage: drag the dots to pose the character',
+      first: 'First frame', prev: 'Previous frame', play: 'Play', pause: 'Pause', next: 'Next frame',
+      addKey: '+ Key', addKeyT: 'Add keyframe (K)', delKey: 'Delete keyframe', keyL: 'Move keyframe one frame earlier', keyR: 'Move keyframe one frame later',
+      onion: 'Onion', onionT: 'Onion skin: show the keys before and after', ik: 'IK', ikT: 'IK: drag a hand or foot and the elbow or knee follows',
+      selPart: 'Selected part', hint: 'Drag a dot to bend a joint. Drag the square to move the whole body.', rot: 'Rotation in degrees',
+      copyPose: 'Copy pose', pastePose: 'Paste pose', mirror: 'Mirror', mirrorT: 'Swap left and right limbs', reset: 'Reset', resetT: 'Back to the standing pose',
+      inb: 'In-between (from this key to the next)', inbNote: 'AI in-betweening comes in a later update.',
+      scene: 'Scene', speed: 'Speed', fps: 'fps', length: 'Length', frames: 'frames', paper: 'Paper', loop: 'Loop', loopT: 'Blend the last key back into the first', on: 'On', off: 'Off',
+      close: 'Close', keyframe: 'Keyframe', inbetween: 'In-between (editing adds a key)',
+      'ease.linear': 'Linear', 'ease.smooth': 'Smooth (ease in and out)', 'ease.in': 'Ease in (speed up)', 'ease.out': 'Ease out (slow down)', 'ease.step': 'Hold (jump at next key)', 'ease.ai': 'AI in-between (coming soon)',
+      gif: 'Animated GIF', gifSub: '{w}×{h}, loops', gifS: 'Small GIF', gifSSub: '{w}×{h}, for chats', vid: 'Video', vidSub: 'MP4 or WebM, 3 loops', bake: 'Pose data', bakeSub: 'Every frame as numbers',
+      save: 'Save project', saveSub: 'As a .json file', open: 'Open project', openSub: 'Load a .json file', copy: 'Copy project JSON', copySub: 'To paste somewhere safe',
+      sample: 'Load the walk cycle', sampleSub: 'Example animation', new: 'New project', newSub: 'Blank, standing pose',
+      saved: 'Saved {f}.', savedTo: 'Saved to {f}', notSaved: 'Not saved. You can try again.', notSaved2: 'Not saved.', cantSave: 'Could not save: {e}', chooseWhere: 'Choose where to save it.', shared: 'Shared {f}.',
+      hostNo: 'This app cannot save files here.', noSave: 'Saving is not available here.', longPress: ' Long-press the picture above to save it.',
+      makingGif: 'Making GIF…', gifReady: 'GIF ready: {w}×{h}, {n} frames, {kb} KB.', saveGif: 'Save GIF', noVideo: 'This device cannot record video. Use GIF instead.',
+      recording: 'Recording video in real time…', vidReady: 'Video ready ({ext}, {kb} KB).', saveAs: 'Save {ext}', bakeMsg: '{n} frames × {c} numbers.', projMsg: 'Project file. Save it, or copy it.',
+      copyBtn: 'Copy', saveFile: 'Save file', copied: 'Copied.', copyHand: 'Select all and copy by hand.', notProject: 'That file is not an Animator project.', untitled: 'Untitled',
+      'bone.hips': 'Body', 'bone.spine': 'Torso', 'bone.neck': 'Neck', 'bone.head': 'Head', 'bone.armL': 'Back upper arm', 'bone.foreL': 'Back forearm', 'bone.armR': 'Front upper arm', 'bone.foreR': 'Front forearm',
+      'bone.thighL': 'Back thigh', 'bone.shinL': 'Back shin', 'bone.footL': 'Back foot', 'bone.thighR': 'Front thigh', 'bone.shinR': 'Front shin', 'bone.footR': 'Front foot',
+      upChecking: 'Checking for updates…', upYouHave: 'You have Animator {v}', upAvail: 'Update available: {v}', upHave: 'You have {v}.', upLater: 'Later', upUpdate: 'Update',
+      upToDate: 'Animator is up to date', upVersion: 'Version {v}', upFail: 'Could not check for updates', upNet: 'Check your internet connection.',
+      upDownloading: 'Downloading Animator {v}', upRestart: 'The app restarts when the update is installed.', upFailed: 'Update failed', upPage: 'Open download page',
+      upApk: 'Downloading update', upApkSub: 'When it finishes, open Animator.apk to install it.', upIos: 'Animator {v} is ready', upIosSub: 'Download the new .ipa and install it again with Sideloadly.'
+    },
+    pl: {
+      undo: 'Cofnij (Ctrl+Z)', redo: 'Ponów (Ctrl+Y)', file: 'Plik', export: 'Eksport', language: 'Język',
+      stage: 'Scena animacji: przeciągaj kropki, aby ustawić postać',
+      first: 'Pierwsza klatka', prev: 'Poprzednia klatka', play: 'Odtwórz', pause: 'Pauza', next: 'Następna klatka',
+      addKey: '+ Klucz', addKeyT: 'Dodaj klatkę kluczową (K)', delKey: 'Usuń klatkę kluczową', keyL: 'Przesuń klatkę kluczową o jedną wcześniej', keyR: 'Przesuń klatkę kluczową o jedną później',
+      onion: 'Cebula', onionT: 'Onion skin: pokaż klucze przed i po', ik: 'IK', ikT: 'IK: przeciągnij dłoń lub stopę, a łokieć lub kolano się dopasuje',
+      selPart: 'Wybrana część', hint: 'Przeciągnij kropkę, aby zgiąć staw. Przeciągnij kwadrat, aby przesunąć całe ciało.', rot: 'Obrót w stopniach',
+      copyPose: 'Kopiuj pozę', pastePose: 'Wklej pozę', mirror: 'Odbij', mirrorT: 'Zamień lewe i prawe kończyny', reset: 'Resetuj', resetT: 'Powrót do pozycji stojącej',
+      inb: 'Klatki pośrednie (od tego klucza do następnego)', inbNote: 'Klatki pośrednie z AI pojawią się w kolejnej aktualizacji.',
+      scene: 'Scena', speed: 'Szybkość', fps: 'kl./s', length: 'Długość', frames: 'klatek', paper: 'Tło', loop: 'Pętla', loopT: 'Połącz ostatni klucz z pierwszym', on: 'Wł.', off: 'Wył.',
+      close: 'Zamknij', keyframe: 'Klatka kluczowa', inbetween: 'Klatka pośrednia (edycja doda klucz)',
+      'ease.linear': 'Liniowo', 'ease.smooth': 'Płynnie (łagodny start i koniec)', 'ease.in': 'Przyspieszanie', 'ease.out': 'Zwalnianie', 'ease.step': 'Zatrzymaj (skok przy następnym kluczu)', 'ease.ai': 'Klatki pośrednie AI (wkrótce)',
+      gif: 'Animowany GIF', gifSub: '{w}×{h}, w pętli', gifS: 'Mały GIF', gifSSub: '{w}×{h}, do czatów', vid: 'Wideo', vidSub: 'MP4 lub WebM, 3 pętle', bake: 'Dane póz', bakeSub: 'Każda klatka jako liczby',
+      save: 'Zapisz projekt', saveSub: 'Jako plik .json', open: 'Otwórz projekt', openSub: 'Wczytaj plik .json', copy: 'Kopiuj JSON projektu', copySub: 'Aby wkleić w bezpieczne miejsce',
+      sample: 'Wczytaj cykl chodu', sampleSub: 'Przykładowa animacja', new: 'Nowy projekt', newSub: 'Pusty, pozycja stojąca',
+      saved: 'Zapisano {f}.', savedTo: 'Zapisano w {f}', notSaved: 'Nie zapisano. Możesz spróbować ponownie.', notSaved2: 'Nie zapisano.', cantSave: 'Nie udało się zapisać: {e}', chooseWhere: 'Wybierz, gdzie zapisać.', shared: 'Udostępniono {f}.',
+      hostNo: 'Ta aplikacja nie może tu zapisywać plików.', noSave: 'Zapisywanie nie jest tu dostępne.', longPress: ' Przytrzymaj obrazek powyżej, aby go zapisać.',
+      makingGif: 'Tworzenie GIF-a…', gifReady: 'GIF gotowy: {w}×{h}, {n} klatek, {kb} KB.', saveGif: 'Zapisz GIF', noVideo: 'To urządzenie nie nagrywa wideo. Użyj GIF-a.',
+      recording: 'Nagrywanie wideo w czasie rzeczywistym…', vidReady: 'Wideo gotowe ({ext}, {kb} KB).', saveAs: 'Zapisz {ext}', bakeMsg: '{n} klatek × {c} liczb.', projMsg: 'Plik projektu. Zapisz go lub skopiuj.',
+      copyBtn: 'Kopiuj', saveFile: 'Zapisz plik', copied: 'Skopiowano.', copyHand: 'Zaznacz wszystko i skopiuj ręcznie.', notProject: 'To nie jest projekt Animatora.', untitled: 'Bez tytułu',
+      'bone.hips': 'Ciało', 'bone.spine': 'Tułów', 'bone.neck': 'Szyja', 'bone.head': 'Głowa', 'bone.armL': 'Tylne ramię', 'bone.foreL': 'Tylne przedramię', 'bone.armR': 'Przednie ramię', 'bone.foreR': 'Przednie przedramię',
+      'bone.thighL': 'Tylne udo', 'bone.shinL': 'Tylna łydka', 'bone.footL': 'Tylna stopa', 'bone.thighR': 'Przednie udo', 'bone.shinR': 'Przednia łydka', 'bone.footR': 'Przednia stopa',
+      upChecking: 'Sprawdzanie aktualizacji…', upYouHave: 'Masz Animator {v}', upAvail: 'Dostępna aktualizacja: {v}', upHave: 'Masz {v}.', upLater: 'Później', upUpdate: 'Aktualizuj',
+      upToDate: 'Animator jest aktualny', upVersion: 'Wersja {v}', upFail: 'Nie udało się sprawdzić aktualizacji', upNet: 'Sprawdź połączenie z internetem.',
+      upDownloading: 'Pobieranie Animator {v}', upRestart: 'Aplikacja uruchomi się ponownie po instalacji.', upFailed: 'Aktualizacja nie powiodła się', upPage: 'Otwórz stronę pobierania',
+      upApk: 'Pobieranie aktualizacji', upApkSub: 'Po pobraniu otwórz Animator.apk, aby zainstalować.', upIos: 'Animator {v} jest gotowy', upIosSub: 'Pobierz nowy plik .ipa i zainstaluj go ponownie przez Sideloadly.'
+    },
+    fr: {
+      undo: 'Annuler (Ctrl+Z)', redo: 'Rétablir (Ctrl+Y)', file: 'Fichier', export: 'Exporter', language: 'Langue',
+      stage: "Scène d'animation : faites glisser les points pour poser le personnage",
+      first: 'Première image', prev: 'Image précédente', play: 'Lecture', pause: 'Pause', next: 'Image suivante',
+      addKey: '+ Clé', addKeyT: 'Ajouter une image clé (K)', delKey: "Supprimer l'image clé", keyL: "Avancer l'image clé d'une image", keyR: "Reculer l'image clé d'une image",
+      onion: 'Pelure', onionT: "Pelure d'oignon : afficher les clés avant et après", ik: 'IK', ikT: 'IK : faites glisser une main ou un pied, le coude ou le genou suit',
+      selPart: 'Partie sélectionnée', hint: 'Faites glisser un point pour plier une articulation. Faites glisser le carré pour déplacer tout le corps.', rot: 'Rotation en degrés',
+      copyPose: 'Copier la pose', pastePose: 'Coller la pose', mirror: 'Miroir', mirrorT: 'Inverser les membres gauche et droit', reset: 'Réinitialiser', resetT: 'Revenir à la pose debout',
+      inb: "Intervalles (de cette clé à la suivante)", inbNote: "L'intervallage par IA arrivera dans une prochaine mise à jour.",
+      scene: 'Scène', speed: 'Vitesse', fps: 'i/s', length: 'Durée', frames: 'images', paper: 'Fond', loop: 'Boucle', loopT: 'Enchaîner la dernière clé sur la première', on: 'Oui', off: 'Non',
+      close: 'Fermer', keyframe: 'Image clé', inbetween: 'Intervalle (modifier ajoute une clé)',
+      'ease.linear': 'Linéaire', 'ease.smooth': 'Fluide (accélère et ralentit)', 'ease.in': 'Accélération', 'ease.out': 'Ralentissement', 'ease.step': 'Maintien (saut à la clé suivante)', 'ease.ai': 'Intervalles IA (bientôt)',
+      gif: 'GIF animé', gifSub: '{w}×{h}, en boucle', gifS: 'Petit GIF', gifSSub: '{w}×{h}, pour les messageries', vid: 'Vidéo', vidSub: 'MP4 ou WebM, 3 boucles', bake: 'Données de pose', bakeSub: 'Chaque image en nombres',
+      save: 'Enregistrer le projet', saveSub: 'En fichier .json', open: 'Ouvrir un projet', openSub: 'Charger un fichier .json', copy: 'Copier le JSON du projet', copySub: 'Pour le coller en lieu sûr',
+      sample: 'Charger le cycle de marche', sampleSub: "Animation d'exemple", new: 'Nouveau projet', newSub: 'Vide, pose debout',
+      saved: '{f} enregistré.', savedTo: 'Enregistré dans {f}', notSaved: 'Non enregistré. Vous pouvez réessayer.', notSaved2: 'Non enregistré.', cantSave: "Impossible d'enregistrer : {e}", chooseWhere: 'Choisissez où enregistrer.', shared: '{f} partagé.',
+      hostNo: 'Cette application ne peut pas enregistrer de fichiers ici.', noSave: "L'enregistrement n'est pas disponible ici.", longPress: " Appuyez longuement sur l'image ci-dessus pour l'enregistrer.",
+      makingGif: 'Création du GIF…', gifReady: 'GIF prêt : {w}×{h}, {n} images, {kb} Ko.', saveGif: 'Enregistrer le GIF', noVideo: "Cet appareil ne peut pas enregistrer de vidéo. Utilisez le GIF.",
+      recording: 'Enregistrement de la vidéo en temps réel…', vidReady: 'Vidéo prête ({ext}, {kb} Ko).', saveAs: 'Enregistrer {ext}', bakeMsg: '{n} images × {c} nombres.', projMsg: 'Fichier projet. Enregistrez-le ou copiez-le.',
+      copyBtn: 'Copier', saveFile: 'Enregistrer le fichier', copied: 'Copié.', copyHand: 'Sélectionnez tout et copiez à la main.', notProject: "Ce fichier n'est pas un projet Animator.", untitled: 'Sans titre',
+      'bone.hips': 'Corps', 'bone.spine': 'Torse', 'bone.neck': 'Cou', 'bone.head': 'Tête', 'bone.armL': 'Bras arrière', 'bone.foreL': 'Avant-bras arrière', 'bone.armR': 'Bras avant', 'bone.foreR': 'Avant-bras avant',
+      'bone.thighL': 'Cuisse arrière', 'bone.shinL': 'Tibia arrière', 'bone.footL': 'Pied arrière', 'bone.thighR': 'Cuisse avant', 'bone.shinR': 'Tibia avant', 'bone.footR': 'Pied avant',
+      upChecking: 'Recherche de mises à jour…', upYouHave: 'Vous avez Animator {v}', upAvail: 'Mise à jour disponible : {v}', upHave: 'Vous avez {v}.', upLater: 'Plus tard', upUpdate: 'Mettre à jour',
+      upToDate: 'Animator est à jour', upVersion: 'Version {v}', upFail: 'Impossible de vérifier les mises à jour', upNet: 'Vérifiez votre connexion Internet.',
+      upDownloading: "Téléchargement d'Animator {v}", upRestart: "L'application redémarre une fois la mise à jour installée.", upFailed: 'Échec de la mise à jour', upPage: 'Ouvrir la page de téléchargement',
+      upApk: 'Téléchargement de la mise à jour', upApkSub: "À la fin, ouvrez Animator.apk pour l'installer.", upIos: 'Animator {v} est prêt', upIosSub: 'Téléchargez le nouveau .ipa et réinstallez-le avec Sideloadly.'
+    },
+    de: {
+      undo: 'Rückgängig (Strg+Z)', redo: 'Wiederholen (Strg+Y)', file: 'Datei', export: 'Exportieren', language: 'Sprache',
+      stage: 'Animationsbühne: Ziehe die Punkte, um die Figur zu posieren',
+      first: 'Erstes Bild', prev: 'Vorheriges Bild', play: 'Abspielen', pause: 'Pause', next: 'Nächstes Bild',
+      addKey: '+ Key', addKeyT: 'Keyframe hinzufügen (K)', delKey: 'Keyframe löschen', keyL: 'Keyframe ein Bild früher', keyR: 'Keyframe ein Bild später',
+      onion: 'Zwiebel', onionT: 'Zwiebelschicht: Keys davor und danach zeigen', ik: 'IK', ikT: 'IK: Ziehe Hand oder Fuß, Ellbogen oder Knie folgen',
+      selPart: 'Ausgewähltes Teil', hint: 'Ziehe einen Punkt, um ein Gelenk zu beugen. Ziehe das Quadrat, um den ganzen Körper zu bewegen.', rot: 'Drehung in Grad',
+      copyPose: 'Pose kopieren', pastePose: 'Pose einfügen', mirror: 'Spiegeln', mirrorT: 'Linke und rechte Gliedmaßen tauschen', reset: 'Zurücksetzen', resetT: 'Zurück zur Standpose',
+      inb: 'Zwischenbilder (von diesem Key zum nächsten)', inbNote: 'KI-Zwischenbilder kommen mit einem späteren Update.',
+      scene: 'Szene', speed: 'Tempo', fps: 'B/s', length: 'Länge', frames: 'Bilder', paper: 'Hintergrund', loop: 'Schleife', loopT: 'Letzten Key in den ersten überblenden', on: 'An', off: 'Aus',
+      close: 'Schließen', keyframe: 'Keyframe', inbetween: 'Zwischenbild (Bearbeiten fügt einen Key hinzu)',
+      'ease.linear': 'Linear', 'ease.smooth': 'Weich (sanft rein und raus)', 'ease.in': 'Beschleunigen', 'ease.out': 'Abbremsen', 'ease.step': 'Halten (Sprung beim nächsten Key)', 'ease.ai': 'KI-Zwischenbilder (bald)',
+      gif: 'Animiertes GIF', gifSub: '{w}×{h}, in Schleife', gifS: 'Kleines GIF', gifSSub: '{w}×{h}, für Chats', vid: 'Video', vidSub: 'MP4 oder WebM, 3 Schleifen', bake: 'Posendaten', bakeSub: 'Jedes Bild als Zahlen',
+      save: 'Projekt speichern', saveSub: 'Als .json-Datei', open: 'Projekt öffnen', openSub: 'Eine .json-Datei laden', copy: 'Projekt-JSON kopieren', copySub: 'Zum sicheren Aufbewahren',
+      sample: 'Laufzyklus laden', sampleSub: 'Beispielanimation', new: 'Neues Projekt', newSub: 'Leer, Standpose',
+      saved: '{f} gespeichert.', savedTo: 'Gespeichert unter {f}', notSaved: 'Nicht gespeichert. Du kannst es erneut versuchen.', notSaved2: 'Nicht gespeichert.', cantSave: 'Speichern fehlgeschlagen: {e}', chooseWhere: 'Wähle, wo gespeichert werden soll.', shared: '{f} geteilt.',
+      hostNo: 'Diese App kann hier keine Dateien speichern.', noSave: 'Speichern ist hier nicht verfügbar.', longPress: ' Halte das Bild oben gedrückt, um es zu speichern.',
+      makingGif: 'GIF wird erstellt…', gifReady: 'GIF fertig: {w}×{h}, {n} Bilder, {kb} KB.', saveGif: 'GIF speichern', noVideo: 'Dieses Gerät kann kein Video aufnehmen. Nutze GIF.',
+      recording: 'Video wird in Echtzeit aufgenommen…', vidReady: 'Video fertig ({ext}, {kb} KB).', saveAs: '{ext} speichern', bakeMsg: '{n} Bilder × {c} Zahlen.', projMsg: 'Projektdatei. Speichere oder kopiere sie.',
+      copyBtn: 'Kopieren', saveFile: 'Datei speichern', copied: 'Kopiert.', copyHand: 'Alles markieren und von Hand kopieren.', notProject: 'Diese Datei ist kein Animator-Projekt.', untitled: 'Ohne Titel',
+      'bone.hips': 'Körper', 'bone.spine': 'Rumpf', 'bone.neck': 'Hals', 'bone.head': 'Kopf', 'bone.armL': 'Hinterer Oberarm', 'bone.foreL': 'Hinterer Unterarm', 'bone.armR': 'Vorderer Oberarm', 'bone.foreR': 'Vorderer Unterarm',
+      'bone.thighL': 'Hinterer Oberschenkel', 'bone.shinL': 'Hinteres Schienbein', 'bone.footL': 'Hinterer Fuß', 'bone.thighR': 'Vorderer Oberschenkel', 'bone.shinR': 'Vorderes Schienbein', 'bone.footR': 'Vorderer Fuß',
+      upChecking: 'Suche nach Updates…', upYouHave: 'Du hast Animator {v}', upAvail: 'Update verfügbar: {v}', upHave: 'Du hast {v}.', upLater: 'Später', upUpdate: 'Aktualisieren',
+      upToDate: 'Animator ist aktuell', upVersion: 'Version {v}', upFail: 'Updates konnten nicht geprüft werden', upNet: 'Prüfe deine Internetverbindung.',
+      upDownloading: 'Animator {v} wird heruntergeladen', upRestart: 'Die App startet neu, sobald das Update installiert ist.', upFailed: 'Update fehlgeschlagen', upPage: 'Downloadseite öffnen',
+      upApk: 'Update wird heruntergeladen', upApkSub: 'Öffne danach Animator.apk, um es zu installieren.', upIos: 'Animator {v} ist bereit', upIosSub: 'Lade die neue .ipa herunter und installiere sie erneut mit Sideloadly.'
+    }
+  };
+  const NAMES = { en: 'English', pl: 'Polski', fr: 'Français', de: 'Deutsch' };
+  let lang;
+  try { lang = localStorage.getItem('animator.lang'); } catch {}
+  if (!S[lang]) lang = (navigator.language || 'en').slice(0, 2).toLowerCase();
+  if (!S[lang]) lang = 'en';
+  const listeners = [];
+  const t = (k, v) => {
+    let s = S[lang][k] ?? S.en[k] ?? k;
+    if (v) for (const n in v) s = s.split('{' + n + '}').join(v[n]);
+    return s;
+  };
+  function apply() {
+    document.documentElement.lang = lang;
+    for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
+    for (const el of document.querySelectorAll('[data-i18n-title]')) el.title = t(el.dataset.i18nTitle);
+    for (const el of document.querySelectorAll('[data-i18n-aria]')) el.setAttribute('aria-label', t(el.dataset.i18nAria));
+  }
+  function set(l) {
+    if (!S[l]) return;
+    lang = l;
+    try { localStorage.setItem('animator.lang', l); } catch {}
+    const sel = document.getElementById('lang'); if (sel) sel.value = l;
+    apply();
+    listeners.forEach(fn => fn(l));
+  }
+  window.I18N = { t, set, apply, get lang() { return lang; }, names: NAMES, onChange: fn => listeners.push(fn) };
+  document.addEventListener('DOMContentLoaded', () => {
+    const sel = document.getElementById('lang');
+    if (sel) {
+      sel.innerHTML = Object.entries(NAMES).map(([k, n]) => `<option value="${k}" title="${n}">${k.toUpperCase()}</option>`).join('');
+      sel.value = lang;
+      sel.addEventListener('change', e => set(e.target.value));
+    }
+    apply();
+  });
+}
