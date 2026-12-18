@@ -75,6 +75,11 @@ input[type=color]{width:44px;height:44px;border:1px solid var(--line);border-rad
 #out{display:grid;gap:8px}
 #out img,#out video{max-width:100%;border-radius:8px;background:#fbf7ef}
 #out textarea{width:100%;min-height:140px;font:12px/1.4 ui-monospace,monospace;border-radius:8px;border:1px solid var(--line);background:var(--chip);padding:8px}
+button.ai{background:linear-gradient(135deg,#7b5cff,#ff4f2e);border-color:transparent;color:#fff}
+#aiBox{grid-column:1/-1;display:grid;gap:10px}
+#aiPrompt{width:100%;min-height:72px;resize:vertical;border-radius:10px;border:1px solid var(--line);background:var(--chip);padding:10px;font-family:inherit;font-size:16px;line-height:1.4;color:inherit}
+#aiGo{justify-content:center;min-height:48px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{min-height:36px;padding:0 10px;font-size:13px;border-radius:18px}
 #msg{font-size:14px;margin:0}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
@@ -87,6 +92,7 @@ input[type=color]{width:44px;height:44px;border:1px solid var(--line);border-rad
   <button id="undo" data-i18n-title="undo" data-i18n-aria="undo"><svg class="i" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
   <button id="redo" data-i18n-title="redo" data-i18n-aria="redo"><svg class="i" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
   <select id="lang" data-i18n-aria="language" data-i18n-title="language"></select>
+  <button id="aiBtn" class="ai" data-i18n-title="aiT"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2 2 .8-2 .7-.8 2-.7-2-2-.7 2-.8z"/></svg><span data-i18n="ai">AI</span></button>
   <button id="fileBtn" data-i18n="file">File</button>
   <button id="expBtn" class="pri" data-i18n="export">Export</button>
 </header>
@@ -158,6 +164,8 @@ input[type=color]{width:44px;height:44px;border:1px solid var(--line);border-rad
 <script src="i18n.js"></script>
 <script src="gif.js"></script>
 <script src="app.js"></script>
+<script src="ai-weights.js"></script>
+<script src="ai.js"></script>
 <script src="updates.js"></script>
 </body>
 </html>

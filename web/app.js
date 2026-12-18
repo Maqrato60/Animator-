@@ -474,7 +474,7 @@ $('fileBtn').onclick = () => { stop(); sheet(t('file'), [
   ['new', t('new'), t('newSub')]
 ]); };
 $('shBody').addEventListener('click', e => {
-  const b = e.target.closest('button'); if (!b) return;
+  const b = e.target.closest('button[data-a]'); if (!b) return;
   ({ gif: () => exportGif(1), gifS: () => exportGif(0.5), vid: exportVideo, bake: exportBake, save: saveProject, open: () => $('openFile').click(),
      copy: copyProject, sample: () => load(sampleProject()), new: () => load(blankProject()) })[b.dataset.a]();
 });
@@ -600,6 +600,84 @@ $('openFile').addEventListener('change', async e => {
     load(p);
   } catch { msg(t('notProject')); }
 });
+
+// ---- AI sheet: describe a motion, the self-trained model on this device animates it ----
+// The model's parser reads English words; these local words are mapped to them first.
+const AI_LOCAL = {
+  walk: 'idz idzie idziesz chodz chodzi chodzenie spacer spaceruje marsz maszeruje krok kroki marche marcher marchez promenade geh gehe gehen geht spazieren',
+  run: 'biegnij biegnie bieg biega bieganie biegiem cours courir court courez course renn renne rennen rennt lauf laufe laufen lauft',
+  jump: 'skacz skacze skok skoki podskok podskakuje skoczy saute sauter sautez saut bondit spring springe springen springt hupf hupfen',
+  wave: 'machaj macha pomachaj pomacha czesc hej siema salue saluer coucou bonjour salut wink winke winken winkt hallo tschuss',
+  kick: 'kopnij kopie kopniak kop kopnie pied tritt treten tritt',
+  punch: 'uderz uderza cios ciosy boks walcz walczy frappe frapper poing boxe schlag schlage schlagen boxen',
+  squat: 'przysiad przysiady przykucnij kucnij kuca accroupi accroupis accroupir hocke hocken kniebeuge ducken',
+  bow: 'uklon uklonsie klania klaniaj poklon dziekuje reverence incline merci verbeug verbeuge verbeugen verbeugung danke',
+  cheer: 'ciesz cieszy radosc hura wygrana zwyciestwo swietuj celebre celebrer hourra victoire jubel jubeln jubelt feiern sieg',
+  dance: 'tancz tanczy taniec danse danser dansez tanz tanze tanzen tanzt',
+  idle: 'stoj stoi czekaj czeka odpoczywa attends attendre debout steh stehe stehen warte warten',
+  then: 'potem nastepnie i a puis ensuite et dann danach und',
+  fast: 'szybko szybki szybciej vite rapide rapidement schnell',
+  slow: 'wolno powoli wolny lent lentement langsam',
+  big: 'wysoko mocno duzy wysoki haut fort grand hoch gross stark',
+  small: 'lekko nisko maly delikatnie petit doucement bas klein leicht sanft'
+};
+const AI_MAP = {}; for (const k in AI_LOCAL) for (const w of AI_LOCAL[k].split(' ')) AI_MAP[w] = k;
+const aiNorm = s => String(s).toLowerCase().replace(/ł/g, 'l').replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function aiWords(s) {
+  const own = {};   // the move names shown on the buttons, in the current language
+  for (const l of window.Animator.ai.labels) own[aiNorm(t('move.' + l))] = l;
+  for (const m of ['fast', 'slow', 'big', 'small']) own[aiNorm(t('mod.' + m))] = m;
+  return aiNorm(s).split(/[^a-z]+/).filter(Boolean).map(w => own[w] || AI_MAP[w] || w).join(' ');
+}
+let aiStage = true, aiMode = 'replace', aiText = '';
+
+function openAI() {
+  stop();
+  const ai = window.Animator.ai;
+  sheet(t('aiTitle'), []);
+  if (!ai) { msg(t('aiMissing')); return; }
+  const moves = ai.labels.map(l => `<button data-w="${l}">${t('move.' + l)}</button>`).join('');
+  $('shBody').innerHTML = `<div id="aiBox">
+    <textarea id="aiPrompt" aria-label="${t('aiTitle')}" placeholder="${t('aiPh')}"></textarea>
+    <div class="chips">${moves}</div>
+    <div class="chips"><button data-w="fast">${t('mod.fast')}</button><button data-w="slow">${t('mod.slow')}</button><button data-w="big">${t('mod.big')}</button><button data-w="small">${t('mod.small')}</button></div>
+    <div class="row"><select id="aiMode" aria-label="${t('aiWhere')}"><option value="replace">${t('aiReplace')}</option><option value="add">${t('aiAdd')}</option></select>
+      <button id="aiStage" aria-pressed="${aiStage}" title="${t('aiStageT')}">${t('aiStage')}</button></div>
+    <button id="aiGo" class="pri">${t('aiGo')}</button>
+    <p class="note">${t('aiNote')}</p></div>`;
+  const pr = $('aiPrompt'); pr.value = aiText; $('aiMode').value = aiMode;
+  pr.addEventListener('input', () => { aiText = pr.value; });
+  pr.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runAI(); } });
+  $('aiBox').addEventListener('click', e => {
+    const b = e.target.closest('button[data-w]'); if (!b) return;
+    const w = b.dataset.w, isMod = ['fast', 'slow', 'big', 'small'].includes(w);
+    const word = isMod ? t('mod.' + w).toLowerCase() : t('move.' + w).toLowerCase();
+    pr.value = (pr.value.trim() ? pr.value.trim() + (isMod ? ' ' : t('aiThen')) : '') + word; aiText = pr.value; pr.focus();
+  });
+  $('aiMode').onchange = e => { aiMode = e.target.value; };
+  $('aiStage').onclick = e => { aiStage = !aiStage; e.currentTarget.setAttribute('aria-pressed', aiStage); };
+  $('aiGo').onclick = runAI;
+  setTimeout(() => pr.focus(), 50);
+}
+
+function runAI() {
+  const ai = window.Animator.ai, text = $('aiPrompt').value;
+  const parts = ai.parse(aiWords(text));
+  if (!parts.length) { msg(t('aiNone', { w: ai.labels.map(l => t('move.' + l).toLowerCase()).join(', ') })); return; }
+  const add = aiMode === 'add' && P.keys.length;
+  const last = add ? P.keys[P.keys.length - 1] : null;
+  const startFrame = add ? last.frame + 6 : 0;          // 6 frames for the AI to blend into the new move
+  const r = ai.generateKeys(aiWords(text), { startFrame, x: add ? last.pose.x : 220, stage: aiStage ? P.width : 0 });
+  if (r.error || !r.keys.length) { msg(r.error || t('aiNone', { w: '' })); return; }
+  if (r.length > 600) { msg(t('aiLong')); return; }
+  snapshot();
+  if (add) { P.keys.push(...r.keys); P.length = Math.max(P.length, r.length); }
+  else { P.keys = r.keys; P.length = r.length; P.loop = false; }
+  P.fps = r.fps; sortKeys();
+  frame = startFrame; changed(true); closeSheet();
+  play();
+}
+$('aiBtn').onclick = openAI;
 
 // ---- plugin API for the self-trained in-betweener (step 4) ----
 window.Animator = {
