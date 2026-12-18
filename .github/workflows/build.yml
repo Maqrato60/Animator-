@@ -81,14 +81,17 @@ jobs:
           npm version $env:VERSION --no-git-tag-version --allow-same-version
           Copy-Item -Recurse ..\web web
       - run: npx electron-builder --win --publish never
-      - shell: pwsh
-        run: Get-ChildItem -Recurse dist -Depth 1 | Select-Object FullName, Length
+      - name: Collect installers
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item dist\squirrel-windows\Animator-Setup.exe out\
+          Copy-Item dist\Animator-Portable.exe out\
+          Get-ChildItem out | Select-Object Name, Length
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: |
-            desktop/dist/squirrel-windows/Animator-Setup.exe
-            desktop/dist/Animator-Portable.exe
+          path: desktop/out/*
 
   release:
     needs: [android, ios, windows]
@@ -99,7 +102,7 @@ jobs:
         with:
           path: out
           merge-multiple: true
-      - run: ls -la out
+      - run: ls -laR out
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION }}
