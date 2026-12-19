@@ -9,7 +9,7 @@ function compact(p) {
   const parts = [];
   if (p.background) parts.push('bg=' + (p.background.kind === 'color' ? `color(${colorName(p.background.color)})` : p.background.kind));
   for (const o of p.objects) {
-    let s = o.kind;
+    let s = o.kind === 'thing' ? `thing(${o.name.toLowerCase()})` : o.kind;
     const a = [o.color && colorName(o.color), o.size].filter(Boolean);
     if (a.length) s += '[' + a.join(',') + ']';
     if (o.count) s += '{' + o.count + '}';

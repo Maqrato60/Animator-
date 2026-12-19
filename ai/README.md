@@ -109,16 +109,20 @@ The data used in this project was obtained from mocap.cs.cmu.edu.
 The database was created with funding from NSF EIA-0196217.
 
 ## Scene language model (free text -> scene plan)
-`web/scene-ai.js` + `web/scene-ai-weights.js` (0.7 MB) expose `AnimatorSceneAI.parse(text)`, which
+`web/scene-ai.js` + `web/scene-ai-weights.js` (0.9 MB) expose `AnimatorSceneAI.parse(text)`, which
 returns `{background, objects: [{kind, color, size, text, count, motions: [{type, dir, speed, times, height}]}], unknown}`.
 It is a self-trained word tagger: characters -> CNN word vectors -> bidirectional GRU -> one tag per word
 (262k weights), followed by a small rule step that turns tags into the plan. It works in PL, EN, FR and DE,
 handles typos and missing accents, and lists words it does not know in `unknown`.
 Training data is generated (`scene_vocab.py`, `scene_data.py`): 13 objects, 26 motions, 9 backgrounds,
 12 colours, sizes, counts, directions, speeds, heights, "N times", "then", quoted text.
-Results: 99.6% of words and 95% of whole generated sentences tagged right; 43 of 44 hand-written test
+Any other noun becomes `{kind: 'thing', name, emoji}` ("krowa idzie" -> cow walking). The picture comes from
+`lexicon.json` (about 8.3k words in PL/EN/FR/DE), built by `build_lexicon.py` from emojibase-data
+(MIT licence, Unicode CLDR names and keywords); inflected forms ("krowe", "konia") are matched by stem.
+Results: 99.4% of words and 92% of whole generated sentences tagged right; all 56 hand-written test
 sentences (`scene_tests.json`, never used for training) give exactly the expected plan. About 4 ms per sentence.
 ```sh
+python3 build_lexicon.py <emojibase-data package dir> lexicon.json   # npm pack emojibase-data
 python3 train_scene.py 7000          # CPU, about 25 minutes
 python3 export_scene.py ../web/scene-ai-weights.js
 node scene_check.js                  # from the repo root: node ai/scene_check.js

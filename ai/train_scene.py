@@ -57,7 +57,10 @@ if __name__ == '__main__':
     net = Tagger()
     lr = 3e-3
     if len(sys.argv) > 2:  # fine-tune from a checkpoint
-        net.load_state_dict(torch.load(sys.argv[2])); lr = 5e-4
+        sd = torch.load(sys.argv[2]); lr = 1e-3
+        for k in ('out.weight', 'out.bias'):   # new tags were appended: keep the old rows
+            new = net.state_dict()[k].clone(); new[:sd[k].shape[0]] = sd[k]; sd[k] = new
+        net.load_state_dict(sd)
     print(sum(p.numel() for p in net.parameters()), 'params')
     opt = torch.optim.AdamW(net.parameters(), lr, weight_decay=1e-5)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, lr, total_steps=steps, pct_start=0.05)
