@@ -38,7 +38,34 @@
     const t = (f - a.f) / (b.f - a.f);
     return a.v + (b.v - a.v) * (EASE[a.e] || EASE.smooth)(t);
   }
-  function stateAt(o, f) { const s = {}; for (const p of PROPS) s[p] = valueAt(o, p, f); return s; }
+  function stateAt(o, f) { const s = {}; for (const p of PROPS) s[p] = valueAt(o, p, f); Object.defineProperty(s, 'f', { value: f }); return s; }
+  // Parenting: an object can ride on another object or on a bone of the character.
+  // The app sets the resolver that knows the character's bones (bone:<id>).
+  let boneResolver = () => null, allObjects = () => [];
+  function setResolvers(bones, objs) { boneResolver = bones; allObjects = objs; }
+  const I = () => new DOMMatrix();
+  function localMatrix(o, st) { return new DOMMatrix().translate(st.x, st.y).rotate(st.rot).scale(st.sx, st.sy); }
+  function parentMatrix(o, f, depth = 0) {
+    if (!o.parent || depth > 20) return I();
+    if (o.parent.startsWith('bone:')) return boneResolver(o.parent.slice(5), f) || I();
+    const p = allObjects().find(x => x.id === o.parent); if (!p) return I();
+    return parentMatrix(p, f, depth + 1).multiply(localMatrix(p, stateAt(p, f)));
+  }
+  const pmOf = (o, st) => o.parent ? parentMatrix(o, st.f ?? 0) : null;
+  function worldPoint(o, f, lx = 0, ly = 0) { const st = stateAt(o, f), m = parentMatrix(o, f).multiply(localMatrix(o, st)); const q = m.transformPoint({ x: lx, y: ly }); return { x: q.x, y: q.y }; }
+  function toLocalDelta(o, f, dx, dy) { if (!o.parent) return { x: dx, y: dy }; const m = parentMatrix(o, f); const inv = new DOMMatrix([m.a, m.b, m.c, m.d, 0, 0]).inverse(); const q = inv.transformPoint({ x: dx, y: dy }); return { x: q.x, y: q.y }; }
+  const mRot = m => Math.atan2(m.b, m.a) * 180 / Math.PI, mScale = m => Math.hypot(m.a, m.b) || 1;
+  // re-parent without the object jumping on screen (at this frame)
+  function setParent(o, parent, f) {
+    const st = stateAt(o, f), oldM = parentMatrix(o, f), world = oldM.transformPoint({ x: st.x, y: st.y });
+    o.parent = parent || null; if (!o.parent) delete o.parent;
+    const newM = parentMatrix(o, f), loc = newM.inverse().transformPoint(world);
+    const dx = loc.x - st.x, dy = loc.y - st.y, dr = mRot(oldM) - mRot(newM), ks = mScale(oldM) / mScale(newM);
+    const adj = { x: v => v + dx, y: v => v + dy, rot: v => v + dr, sx: v => v * ks, sy: v => v * ks };
+    for (const p in adj) { o.base[p] = adj[p](o.base[p]); for (const k of o.tracks[p] || []) k.v = +adj[p](k.v).toFixed(3); }
+  }
+  // object ids that may not become the parent (itself and everything riding on it)
+  function descendants(o) { const out = new Set([o.id]); let grew = true; while (grew) { grew = false; for (const x of allObjects()) if (x.parent && out.has(x.parent) && !out.has(x.id)) { out.add(x.id); grew = true; } } return out; }
   function setKey(o, p, f, v, e) {
     const ks = o.tracks[p] || (o.tracks[p] = []);
     const k = ks.find(k => k.f === f);
@@ -92,6 +119,7 @@
   function drawObj(ctx, o, st) {
     if (o.hidden || st.op <= 0) return;
     ctx.save();
+    const pm = pmOf(o, st); if (pm) ctx.transform(pm.a, pm.b, pm.c, pm.d, pm.e, pm.f);
     ctx.globalAlpha *= Math.max(0, Math.min(1, st.op));
     ctx.translate(st.x, st.y); ctx.rotate(st.rot * Math.PI / 180); ctx.scale(st.sx, st.sy);
     const s = o.w, c = o.color; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = LINE;
@@ -162,6 +190,7 @@
   }
   function hitObj(ctx, o, st, x, y, pad = 0) {
     if (o.hidden) return false;
+    const pm = pmOf(o, st); if (pm) { const q = pm.inverse().transformPoint({ x, y }); x = q.x; y = q.y; }
     const a = -st.rot * Math.PI / 180, dx = x - st.x, dy = y - st.y;
     const lx = (dx * Math.cos(a) - dy * Math.sin(a)) / (st.sx || 1e-3), ly = (dx * Math.sin(a) + dy * Math.cos(a)) / (st.sy || 1e-3);
     const [hw, hh] = half(o, ctx);
@@ -170,7 +199,8 @@
   // corners of the object's box in scene space (for the selection frame and handles)
   function frameOf(ctx, o, st) {
     const [hw, hh] = half(o, ctx), a = st.rot * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
-    const pt = (x, y) => [st.x + (x * st.sx) * c - (y * st.sy) * s, st.y + (x * st.sx) * s + (y * st.sy) * c];
+    const pm = pmOf(o, st);
+    const pt = (x, y) => { let X = st.x + (x * st.sx) * c - (y * st.sy) * s, Y = st.y + (x * st.sx) * s + (y * st.sy) * c; if (pm) { const q = pm.transformPoint({ x: X, y: Y }); X = q.x; Y = q.y; } return [X, Y]; };
     return { corners: [pt(-hw, -hh), pt(hw, -hh), pt(hw, hh), pt(-hw, hh)], rot: pt(0, -hh - 28 / Math.max(0.2, Math.abs(st.sy))), scale: pt(hw, hh) };
   }
 
@@ -437,5 +467,5 @@
     return out;
   }
 
-  window.AnimObjects = { make, ACTS, KINDS, BGS, PROPS, MOTIONS, COLORS, SIZES, FLOOR, valueAt, stateAt, setKey, setProp, keyFrames, keyAll, delKeys, moveKeys, easeAt, setEase, clearKeys, drawObj, hitObj, frameOf, half, drawBackground, applyMotion, readSentence, norm };
+  window.AnimObjects = { make, setResolvers, parentMatrix, worldPoint, toLocalDelta, setParent, descendants, ACTS, KINDS, BGS, PROPS, MOTIONS, COLORS, SIZES, FLOOR, valueAt, stateAt, setKey, setProp, keyFrames, keyAll, delKeys, moveKeys, easeAt, setEase, clearKeys, drawObj, hitObj, frameOf, half, drawBackground, applyMotion, readSentence, norm };
 })();

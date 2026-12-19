@@ -34,14 +34,16 @@ header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(-
 .sp{flex:1}
 main{flex:1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(220px,1fr) auto auto;min-height:0}
 @media(min-width:960px){main{grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:minmax(0,1fr) auto}#side{grid-row:1/3;grid-column:2;border-left:1px solid var(--line);border-top:0!important;overflow:auto}}
-#stage{position:relative;display:flex;align-items:center;justify-content:center;padding:12px;min-height:0;overflow:hidden}
-#cv{background:#fbf7ef;border-radius:6px;box-shadow:0 1px 0 var(--line),0 10px 30px rgba(0,0,0,.18);touch-action:none;display:block}
+#stage{position:relative;min-height:0;overflow:hidden}
+.zoom{position:absolute;right:10px;top:10px;display:flex;gap:4px;z-index:2}.zoom button{min-height:36px;min-width:36px;padding:0;background:var(--panel);font-size:18px;box-shadow:0 2px 8px rgba(0,0,0,.12)}
+#cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 #bottom{background:var(--panel);border-top:1px solid var(--line)}
 .bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;align-items:center}
 .grp{display:flex;gap:4px;align-items:center}
 .sep{width:1px;height:28px;background:var(--line);margin:0 4px}
 #fr{font-variant-numeric:tabular-nums;font-weight:800;min-width:74px;text-align:center}
-#tl{overflow-x:auto;padding:0 12px 10px;scrollbar-width:thin}
+#tl{padding:0 12px 10px}
+#dope{display:block;width:100%;height:120px;border:1px solid var(--line);border-radius:10px;touch-action:none;cursor:default}
 #cells{display:flex;gap:2px;width:max-content;padding-top:2px}
 .c{width:24px;height:46px;border-radius:5px;background:var(--chip);position:relative;cursor:pointer;flex:none;display:flex;justify-content:center;align-items:flex-start;padding-top:3px;font-size:11px;color:var(--mute);font-variant-numeric:tabular-nums}
 .c.k::after{content:"";position:absolute;left:50%;bottom:9px;width:10px;height:10px;margin-left:-5px;background:var(--acc);transform:rotate(45deg);border-radius:2px}
@@ -113,7 +115,8 @@ input.txt{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line)
   <button id="expBtn" class="pri" data-i18n="export">Export</button>
 </header>
 <main>
-  <section id="stage"><canvas id="cv" data-i18n-aria="stage"></canvas></section>
+  <section id="stage"><canvas id="cv" data-i18n-aria="stage"></canvas>
+    <div class="zoom"><button id="zOut" data-i18n-title="zOut" data-i18n-aria="zOut">−</button><button id="zFit" data-i18n-title="zFit" data-i18n-aria="zFit"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button id="zIn" data-i18n-title="zIn" data-i18n-aria="zIn">+</button></div></section>
   <section id="bottom">
     <div class="bar">
       <div class="grp">
@@ -134,9 +137,10 @@ input.txt{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line)
       <div class="grp">
         <button id="onion" aria-pressed="true" data-i18n-title="onionT" data-i18n="onion">Onion</button>
         <button id="ik" aria-pressed="false" data-i18n-title="ikT" data-i18n="ik">IK</button>
+        <button id="dsMode" aria-pressed="false" data-i18n-title="graphT" data-i18n="graphBtn">Curves</button>
       </div>
     </div>
-    <div id="tl"><div id="cells"></div></div>
+    <div id="tl"><canvas id="dope" data-i18n-aria="dope"></canvas></div>
   </section>
   <aside id="side">
     <div>
@@ -164,6 +168,7 @@ input.txt{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line)
       <p class="note" data-i18n="keyNote">Diamond: add or remove a key for that property on this frame.</p>
       <div class="row"><label for="oColor" data-i18n="pColor">Colour</label><input type="color" id="oColor"><button id="oFront" aria-pressed="true" data-i18n="front">In front</button></div>
       <div class="row" id="oTextRow"><input id="oText" class="txt" data-i18n-aria="pText"></div>
+      <div class="row"><label for="oParent" data-i18n="parent">Attach to</label><select id="oParent"></select></div>
       <div class="row" id="oImgRow"><button id="oImg" data-i18n="pickImg">Choose picture…</button></div>
       <h3 data-i18n="motion" style="margin-top:12px">Ready-made motion</h3>
       <div class="row"><select id="oMotion" data-i18n-aria="motion"></select><button id="oApply" data-i18n="apply">Add</button></div>

@@ -214,13 +214,11 @@ function changed(all) {
 
 // ---- canvas sizing & render ----
 function fit() {
-  const st = $('stage'), r = st.getBoundingClientRect();
-  const aw = r.width - 24, ah = r.height - 24;
-  const s = Math.max(0.2, Math.min(aw / P.width, ah / P.height));
-  const dpr = window.devicePixelRatio || 1;
-  cv.style.width = Math.round(P.width * s) + 'px'; cv.style.height = Math.round(P.height * s) + 'px';
-  cv.width = Math.round(P.width * s * dpr); cv.height = Math.round(P.height * s * dpr);
-  scale = s * dpr;
+  const b = viewBase(), dpr = window.devicePixelRatio || 1;
+  const w = Math.round(b.r.width * dpr), h = Math.round(b.r.height * dpr);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  view.k = b.k; view.ox = b.ox + view.x; view.oy = b.oy + view.y; view.dpr = dpr;
+  scale = b.k * dpr;
   draw();
 }
 
@@ -236,10 +234,27 @@ function onionPoses() {
 
 let W = {};
 function draw() {
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  const d = view.dpr, k = view.k;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(d * k, 0, 0, d * k, d * view.ox, d * view.oy);
+  ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = 24 * d; ctx.shadowOffsetY = 6 * d; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, P.width, P.height); ctx.restore();
   const pose = poseAt(P, frame);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, P.width, P.height); ctx.clip();
   W = drawScene(ctx, P, pose, { onion: onionPoses() });
+  ctx.restore();
+  // whatever sits outside the camera stays visible, faded, so it can still be edited (like Blender)
+  ctx.save(); ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 2e5); ctx.rect(0, 0, P.width, P.height); ctx.clip('evenodd'); ctx.globalAlpha = 0.35;
+  for (const o of P.objects) OB().drawObj(ctx, o, OB().stateAt(o, frame));
+  if (!P.charHidden) drawFigure(ctx, P, pose);
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 1 / k; ctx.strokeRect(0, 0, P.width, P.height);
   if (playing) return;
+  if (modal) {
+    const hint = t('modal.' + modal.mode) + (modal.axis ? ' · ' + modal.axis.toUpperCase() : '') + ' · ' + t('modalHelp');
+    ctx.save(); ctx.setTransform(d, 0, 0, d, 0, 0); ctx.font = '700 13px Manrope, sans-serif';
+    const w = ctx.measureText(hint).width + 20; ctx.fillStyle = 'rgba(20,20,26,.85)'; ctx.beginPath(); ctx.roundRect(10, cv.height / d - 40, w, 30, 8); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText(hint, 20, cv.height / d - 25); ctx.restore();
+  }
   // handles
   const hs = 1 / (scale / (window.devicePixelRatio || 1));
   const o = curObj();
@@ -275,7 +290,7 @@ function draw() {
 // ---- pointer editing ----
 function toProj(e) {
   const r = cv.getBoundingClientRect();
-  return { x: (e.clientX - r.left) / r.width * P.width, y: (e.clientY - r.top) / r.height * P.height, k: P.width / r.width };
+  return { x: (e.clientX - r.left - view.ox) / view.k, y: (e.clientY - r.top - view.oy) / view.k, k: 1 / view.k };
 }
 function hit(pt) {
   let best = null, bd = (26 * pt.k) ** 2;
@@ -299,7 +314,8 @@ cv.addEventListener('pointerdown', e => {
   if (o) {   // rotate / scale handles of the selected object
     const st = OB().stateAt(o, frame), fr = OB().frameOf(ctx, o, st), near = ([x, y]) => (x - pt.x) ** 2 + (y - pt.y) ** 2 < (18 * pt.k) ** 2;
     const mode = near(fr.rot) ? 'rot' : near(fr.scale) ? 'scale' : null;
-    if (mode) { snapshot(); drag = { obj: o, mode, st, last: pt, d0: Math.hypot(pt.x - st.x, pt.y - st.y) || 1, a0: Math.atan2(pt.y - st.y, pt.x - st.x) }; cv.setPointerCapture(e.pointerId); return; }
+    const c = OB().worldPoint(o, frame);
+    if (mode) { snapshot(); drag = { obj: o, mode, st, c, last: pt, d0: Math.hypot(pt.x - c.x, pt.y - c.y) || 1, a0: Math.atan2(pt.y - c.y, pt.x - c.x) }; cv.setPointerCapture(e.pointerId); return; }
   }
   const hitO = hitObjects(pt, true) || (!P.charHidden && hit(pt) ? null : hitObjects(pt, false));
   if (hitO) {
@@ -320,9 +336,9 @@ cv.addEventListener('pointermove', e => {
   if (!drag) return;
   if (drag.obj) {
     const pt = toProj(e), o = drag.obj, st = drag.st, O = OB();
-    if (drag.mode === 'move') { O.setProp(o, 'x', frame, Math.round(st.x + pt.x - drag.last.x)); O.setProp(o, 'y', frame, Math.round(st.y + pt.y - drag.last.y)); }
-    else if (drag.mode === 'rot') { let a = (Math.atan2(pt.y - st.y, pt.x - st.x) - drag.a0) * 180 / PI; if (e.shiftKey) a = Math.round(a / 15) * 15; O.setProp(o, 'rot', frame, Math.round(st.rot + a)); }
-    else { const k = Math.max(0.05, Math.hypot(pt.x - st.x, pt.y - st.y) / drag.d0); O.setProp(o, 'sx', frame, +(st.sx * k).toFixed(3)); O.setProp(o, 'sy', frame, +(st.sy * k).toFixed(3)); }
+    if (drag.mode === 'move') { const d = O.toLocalDelta(o, frame, pt.x - drag.last.x, pt.y - drag.last.y); O.setProp(o, 'x', frame, Math.round(st.x + d.x)); O.setProp(o, 'y', frame, Math.round(st.y + d.y)); }
+    else if (drag.mode === 'rot') { let a = (Math.atan2(pt.y - drag.c.y, pt.x - drag.c.x) - drag.a0) * 180 / PI; if (e.shiftKey) a = Math.round(a / 15) * 15; O.setProp(o, 'rot', frame, Math.round(st.rot + a)); }
+    else { const k = Math.max(0.05, Math.hypot(pt.x - drag.c.x, pt.y - drag.c.y) / drag.d0); O.setProp(o, 'sx', frame, +(st.sx * k).toFixed(3)); O.setProp(o, 'sy', frame, +(st.sy * k).toFixed(3)); }
     changed(); return;
   }
   const pt = toProj(e), q = drag.pose, b = bone(drag.id);
@@ -364,17 +380,348 @@ function solveIK(q, Wd, upper, lower, pt) {
   q.r[lower.id] = q.r[lower.id] + wrap(la - best.ua - q.r[lower.id]);
 }
 
+// ---- Blender-style editing: viewport zoom/pan, Dope Sheet, Graph Editor, G/R/S shortcuts ----
+const view = { z: 1, x: 0, y: 0, k: 1, ox: 0, oy: 0, dpr: 1 };
+function viewBase() {
+  const r = $('stage').getBoundingClientRect();
+  const s0 = Math.max(0.05, Math.min((r.width - 24) / P.width, (r.height - 24) / P.height));
+  const k = s0 * view.z;
+  return { r, k, ox: (r.width - P.width * k) / 2, oy: (r.height - P.height * k) / 2 };
+}
+function zoomAt(mx, my, factor) {
+  const b = viewBase(), ox = b.ox + view.x, oy = b.oy + view.y;
+  const px = (mx - ox) / b.k, py = (my - oy) / b.k;
+  view.z = Math.max(0.2, Math.min(10, view.z * factor));
+  const nb = viewBase();
+  view.x = mx - px * nb.k - nb.ox; view.y = my - py * nb.k - nb.oy;
+  fit();
+}
+const resetView = () => { view.z = 1; view.x = 0; view.y = 0; fit(); };
+$('stage').addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = $('stage').getBoundingClientRect();
+  if (e.shiftKey && !e.ctrlKey) { view.x -= e.deltaY; fit(); return; }
+  zoomAt(e.clientX - r.left, e.clientY - r.top, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)));
+}, { passive: false });
+$('zIn').onclick = () => { const r = $('stage').getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.25); };
+$('zOut').onclick = () => { const r = $('stage').getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 0.8); };
+$('zFit').onclick = resetView;
+// pan with the middle mouse button, or with two fingers (pinch zooms)
+let pan = null; const touches = new Map();
+cv.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch') touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (e.button === 1 || touches.size === 2) {
+    e.preventDefault(); e.stopImmediatePropagation(); drag = null;
+    const pts = [...touches.values()];
+    pan = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, d: pts.length === 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0, z: view.z };
+    cv.setPointerCapture(e.pointerId);
+  }
+}, true);
+cv.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch' && touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!pan) return;
+  e.stopImmediatePropagation();
+  if (touches.size === 2) {
+    const [a, b] = [...touches.values()], r = $('stage').getBoundingClientRect(), d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pan.d) zoomAt((a.x + b.x) / 2 - r.left, (a.y + b.y) / 2 - r.top, (pan.z * d / pan.d) / view.z);
+  } else { view.x = pan.vx + e.clientX - pan.x; view.y = pan.vy + e.clientY - pan.y; fit(); }
+}, true);
+const endPan = e => { touches.delete(e.pointerId); if (pan && touches.size < 2) pan = null; };
+cv.addEventListener('pointerup', endPan, true); cv.addEventListener('pointercancel', endPan, true);
+cv.addEventListener('auxclick', e => e.preventDefault());
+
+// ---- modal transform: G move, R rotate, S scale (X/Y lock the axis, click or Enter confirms, Esc cancels) ----
+let modal = null, mouse = { x: 0, y: 0 };
+cv.addEventListener('pointermove', e => { mouse = toProj(e); if (modal) { modalMove(mouse); } });
+function startModal(mode) {
+  const o = curObj();
+  if (!o && (P.charHidden || mode !== 'move')) return;
+  snapshot();
+  modal = { mode, obj: o, st: o ? OB().stateAt(o, frame) : null, pose: o ? null : poseAt(P, frame), start: { ...mouse }, axis: null, before: undoS[undoS.length - 1] };
+  draw();
+}
+function modalMove(pt) {
+  const m = modal, O = OB();
+  if (m.obj) {
+    const o = m.obj, st = m.st, c = O.worldPoint ? O.worldPoint(o, frame, 0, 0) : { x: st.x, y: st.y };
+    if (m.mode === 'move') {
+      let dx = pt.x - m.start.x, dy = pt.y - m.start.y; if (m.axis === 'x') dy = 0; if (m.axis === 'y') dx = 0;
+      const d = O.toLocalDelta ? O.toLocalDelta(o, frame, dx, dy) : { x: dx, y: dy };
+      O.setProp(o, 'x', frame, Math.round(st.x + d.x)); O.setProp(o, 'y', frame, Math.round(st.y + d.y));
+    } else if (m.mode === 'rot') {
+      const a = (Math.atan2(pt.y - c.y, pt.x - c.x) - Math.atan2(m.start.y - c.y, m.start.x - c.x)) * 180 / PI;
+      O.setProp(o, 'rot', frame, Math.round(st.rot + a));
+    } else {
+      const k = Math.max(0.02, Math.hypot(pt.x - c.x, pt.y - c.y) / (Math.hypot(m.start.x - c.x, m.start.y - c.y) || 1));
+      if (m.axis !== 'y') O.setProp(o, 'sx', frame, +(st.sx * k).toFixed(3));
+      if (m.axis !== 'x') O.setProp(o, 'sy', frame, +(st.sy * k).toFixed(3));
+    }
+  } else {
+    const q = clone(m.pose); let dx = pt.x - m.start.x, dy = pt.y - m.start.y; if (m.axis === 'x') dy = 0; if (m.axis === 'y') dx = 0;
+    q.x += dx; q.y += dy; setPoseAt(frame, q);
+  }
+  changed();
+}
+function endModal(ok) {
+  if (!modal) return;
+  if (!ok) { P = fixProject(JSON.parse(undoS.pop())); }
+  modal = null; changed(true);
+}
+cv.addEventListener('pointerdown', e => { if (!modal) return; e.preventDefault(); e.stopImmediatePropagation(); endModal(e.button !== 2); }, true);
+cv.addEventListener('contextmenu', e => { if (modal) e.preventDefault(); });
+
+// ---- Dope Sheet and Graph Editor (one canvas under the play controls) ----
+const DS = { fw: 18, sx: 0, sy: 0, sel: new Set(), drag: null, mode: 'dope', box: null };
+const RULER = 22, ROWH = 26;
+const dcv = $('dope'), dctx = dcv.getContext('2d');
+const nameW = () => Math.min(150, Math.max(90, dcv.clientWidth * 0.22));
+// theme colours as canvas can read them (CSS light-dark() resolved through a hidden probe)
+const probe = document.createElement('i'); probe.style.display = 'none'; document.body.append(probe);
+const cssCache = {}; let cssT = 0;
+const css = v => { const now = performance.now(); if (now - cssT > 1000) { for (const k in cssCache) delete cssCache[k]; cssT = now; } if (!cssCache[v]) { probe.style.color = `var(${v})`; cssCache[v] = getComputedStyle(probe).color || '#888'; } return cssCache[v]; };
+function dsRows() {
+  const rows = [{ id: '*', name: t('dsSummary'), frames: [] }];
+  const all = new Set();
+  if (!P.charHidden || P.keys.length > 1) { const fr = P.keys.map(k => k.frame); fr.forEach(f => all.add(f)); rows.push({ id: '', name: t('character'), frames: fr, color: '#1f7a8c' }); }
+  for (const o of [...P.objects].reverse()) { const fr = OB().keyFrames(o); fr.forEach(f => all.add(f)); rows.push({ id: o.id, name: objName(o), frames: fr, color: o.color }); }
+  rows[0].frames = [...all].sort((a, b) => a - b);
+  return rows;
+}
+const fx = f => nameW() + f * DS.fw + DS.fw / 2 - DS.sx;
+const xf = x => Math.round((x - nameW() + DS.sx - DS.fw / 2) / DS.fw);
+function dsSize() {
+  const rows = dsRows().length, h = DS.mode === 'graph' ? 230 : Math.max(84, Math.min(240, RULER + rows * ROWH + 6));
+  const dpr = window.devicePixelRatio || 1, w = dcv.clientWidth || 300;
+  if (dcv.height !== Math.round(h * dpr) || dcv.width !== Math.round(w * dpr)) { dcv.style.height = h + 'px'; dcv.width = Math.round(w * dpr); dcv.height = Math.round(h * dpr); }
+  return { w, h, dpr };
+}
+function clampScroll(w) { const max = Math.max(0, P.length * DS.fw - (w - nameW()) + 40); DS.sx = Math.max(0, Math.min(max, DS.sx)); }
+function drawDope() {
+  const { w, h, dpr } = dsSize(), c = dctx, NW = nameW();
+  clampScroll(w);
+  c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+  const ink = css('--ink'), mute = css('--mute'), chip = css('--chip'), line = css('--line'), panel = css('--panel');
+  c.font = '700 11px Manrope, sans-serif'; c.textBaseline = 'middle';
+  // frame stripes and the end of the animation
+  const f0 = Math.max(0, xf(NW) - 1), f1 = Math.min(P.length + 40, xf(w) + 1);
+  for (let f = f0; f <= f1; f++) {
+    const x = fx(f) - DS.fw / 2;
+    if (f >= P.length) { c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(x, RULER, DS.fw + 1, h); continue; }
+    if (Math.floor(f / 5) % 2) { c.fillStyle = chip; c.fillRect(x, RULER, DS.fw, h); }
+  }
+  if (DS.mode === 'graph') drawGraph(c, w, h); else drawKeysRows(c, w, h);
+  // ruler
+  c.fillStyle = panel; c.fillRect(NW, 0, w - NW, RULER); c.fillStyle = line; c.fillRect(NW, RULER - 1, w - NW, 1);
+  const step = DS.fw >= 14 ? 5 : DS.fw >= 7 ? 10 : 20;
+  c.fillStyle = mute; c.textAlign = 'center';
+  for (let f = f0; f <= Math.min(f1, P.length - 1); f++) if ((f + 1) % step === 0 || f === 0) c.fillText(String(f + 1), fx(f), RULER / 2);
+  // playhead
+  const px = fx(frame);
+  if (px > NW - 2) {
+    c.fillStyle = '#ff4f2e'; c.fillRect(px - 1, RULER, 2, h);
+    const lbl = String(frame + 1), lw = c.measureText(lbl).width + 10;
+    c.beginPath(); c.roundRect(px - lw / 2, 2, lw, RULER - 5, 5); c.fill(); c.fillStyle = '#fff'; c.fillText(lbl, px, RULER / 2);
+  }
+  // names column
+  c.fillStyle = panel; c.fillRect(0, 0, NW, h); c.fillStyle = line; c.fillRect(NW - 1, 0, 1, h);
+  c.textAlign = 'left'; c.fillStyle = mute;
+  c.fillText(DS.mode === 'graph' ? t('graph') : t('dope'), 8, RULER / 2);
+  if (DS.mode === 'graph') drawGraphNames(c, NW, h); else drawRowNames(c, NW, h);
+  if (DS.box) { const b = DS.box; c.strokeStyle = '#ff4f2e'; c.setLineDash([4, 3]); c.strokeRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0)); c.setLineDash([]); }
+}
+function diamond(c, x, y, r, fill, stroke) { c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); c.fillStyle = fill; c.fill(); if (stroke) { c.strokeStyle = stroke; c.lineWidth = 1.5; c.stroke(); } }
+function drawKeysRows(c, w, h) {
+  const rows = dsRows(), d = DS.drag && DS.drag.kind === 'move' ? DS.drag.d : 0;
+  rows.forEach((r, i) => {
+    const y = RULER + i * ROWH - DS.sy + ROWH / 2; if (y < RULER || y > h + ROWH) return;
+    const on = (r.id === '' && !selObj) || r.id === selObj;
+    if (on && r.id !== '*') { c.fillStyle = 'rgba(255,79,46,.10)'; c.fillRect(nameW(), y - ROWH / 2, w, ROWH); }
+    c.fillStyle = css('--line'); c.fillRect(nameW(), y + ROWH / 2 - 1, w, 1);
+    for (const f of r.frames) {
+      const s = r.id !== '*' && DS.sel.has(r.id + ':' + f), ff = s ? f + d : f, x = fx(ff);
+      if (x < nameW() - 6 || x > w + 6) continue;
+      const sum = r.id === '*';
+      diamond(c, x, y, sum ? 6 : 7, s ? '#ff4f2e' : sum ? css('--mute') : (r.color || '#ffc23d'), s ? '#fff' : css('--ink'));
+    }
+  });
+}
+function drawRowNames(c, NW, h) {
+  dsRows().forEach((r, i) => {
+    const y = RULER + i * ROWH - DS.sy + ROWH / 2; if (y < RULER || y > h + ROWH) return;
+    const on = (r.id === '' && !selObj) || r.id === selObj;
+    c.fillStyle = on && r.id !== '*' ? '#ff4f2e' : r.id === '*' ? css('--mute') : css('--ink');
+    if (r.color) { c.fillStyle = r.color; c.fillRect(8, y - 5, 10, 10); c.fillStyle = on ? '#ff4f2e' : css('--ink'); }
+    let name = r.name; while (c.measureText(name).width > NW - 32 && name.length > 2) name = name.slice(0, -2) + '…';
+    c.fillText(name, r.color ? 24 : 8, y);
+  });
+}
+// Graph Editor: each property of the selected object as a curve (each scaled to fit, like Blender's Normalize)
+const GPROPS = [['x', '#e03131'], ['y', '#2f9e44'], ['rot', '#1c7ed6'], ['sx', '#f08c00'], ['sy', '#ae3ec9'], ['op', '#868e96']];
+function graphTracks() {
+  const o = curObj(); if (!o) return [];
+  return GPROPS.filter(([p]) => (o.tracks[p] || []).length).map(([p, col]) => {
+    const ks = o.tracks[p]; let lo = Infinity, hi = -Infinity;
+    for (let f = 0; f < P.length; f++) { const v = OB().valueAt(o, p, f); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    for (const k of ks) { lo = Math.min(lo, k.v); hi = Math.max(hi, k.v); }
+    if (hi - lo < 1e-6) { lo -= 1; hi += 1; }
+    const pad = (hi - lo) * 0.1; return { p, col, ks, lo: lo - pad, hi: hi + pad };
+  });
+}
+const gy = (tr, v, h) => RULER + 8 + (1 - (v - tr.lo) / (tr.hi - tr.lo)) * (h - RULER - 16);
+const yv = (tr, y, h) => tr.lo + (1 - (y - RULER - 8) / (h - RULER - 16)) * (tr.hi - tr.lo);
+function drawGraph(c, w, h) {
+  const o = curObj();
+  if (!o) { c.fillStyle = css('--mute'); c.textAlign = 'center'; c.font = '700 13px Manrope, sans-serif'; c.fillText(t('graphHint'), (w + nameW()) / 2, (h + RULER) / 2); return; }
+  const trs = graphTracks();
+  if (!trs.length) { c.fillStyle = css('--mute'); c.textAlign = 'center'; c.font = '700 13px Manrope, sans-serif'; c.fillText(t('graphNoKeys'), (w + nameW()) / 2, (h + RULER) / 2); return; }
+  for (const tr of trs) {
+    c.strokeStyle = tr.col; c.lineWidth = 2; c.beginPath();
+    for (let f = Math.max(0, xf(nameW()) - 1); f <= Math.min(P.length - 1, xf(w) + 1); f++) { const x = fx(f), y = gy(tr, OB().valueAt(o, tr.p, f), h); f ? c.lineTo(x, y) : c.moveTo(x, y); }
+    c.stroke();
+    for (const k of tr.ks) { const s = DS.gsel && DS.gsel.p === tr.p && DS.gsel.f === k.f; c.beginPath(); c.arc(fx(k.f), gy(tr, k.v, h), s ? 6 : 4.5, 0, TAU); c.fillStyle = s ? '#fff' : tr.col; c.fill(); c.strokeStyle = s ? tr.col : css('--ink'); c.lineWidth = 2; c.stroke(); }
+  }
+}
+function drawGraphNames(c, NW, h) {
+  const o = curObj(); if (!o) return;
+  const names = { x: 'X', y: 'Y', rot: t('pRot'), sx: t('pW'), sy: t('pH'), op: t('pOp') };
+  graphTracks().forEach((tr, i) => { const y = RULER + 14 + i * 20; c.fillStyle = tr.col; c.fillRect(8, y - 5, 10, 10); c.fillStyle = css('--ink'); c.fillText(names[tr.p], 24, y); });
+}
+
+function dsHitKey(x, y) {
+  const rows = dsRows(), i = Math.floor((y - RULER + DS.sy) / ROWH), r = rows[i]; if (!r) return null;
+  let best = null, bd = DS.fw / 2 + 4;
+  for (const f of r.frames) { const d = Math.abs(fx(f) - x); if (d < bd) { bd = d; best = f; } }
+  return { row: r, f: best, i };
+}
+function selectRowKeys(r, f, add) {
+  if (r.id === '*') { for (const rr of dsRows()) if (rr.id !== '*' && rr.frames.includes(f)) DS.sel.add(rr.id + ':' + f); }
+  else DS.sel.add(r.id + ':' + f);
+}
+dcv.addEventListener('pointerdown', e => {
+  if (playing) stop();
+  const rc = dcv.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
+  dcv.setPointerCapture(e.pointerId);
+  if (y < RULER || x < nameW() && DS.mode === 'graph') { DS.drag = { kind: 'scrub' }; goto(Math.max(0, Math.min(P.length - 1, xf(x)))); return; }
+  if (DS.mode === 'graph') {
+    const o = curObj(); if (!o) return;
+    const trs = graphTracks(); let hitK = null;
+    for (const tr of trs) for (const k of tr.ks) if (Math.hypot(fx(k.f) - x, gy(tr, k.v, dsSize().h) - y) < 10) hitK = { tr, k };
+    if (hitK) { snapshot(); DS.gsel = { p: hitK.tr.p, f: hitK.k.f }; DS.drag = { kind: 'gkey', tr: hitK.tr, k: hitK.k, x0: x, y0: y, f0: hitK.k.f, v0: hitK.k.v }; frame = hitK.k.f; changed(); }
+    else { DS.gsel = null; DS.drag = { kind: 'scrub' }; goto(Math.max(0, Math.min(P.length - 1, xf(x)))); }
+    return;
+  }
+  if (x < nameW()) { const r = dsHitKey(x, y)?.row; if (r && r.id !== '*') { selObj = r.id || null; changed(); } return; }
+  const h = dsHitKey(x, y); if (!h) { DS.sel.clear(); drawDope(); return; }
+  if (h.f != null) {
+    const id = h.row.id + ':' + h.f;
+    if (e.shiftKey) { if (DS.sel.has(id)) DS.sel.delete(id); else selectRowKeys(h.row, h.f); }
+    else if (!DS.sel.has(id)) { DS.sel.clear(); selectRowKeys(h.row, h.f); }
+    if (h.row.id !== '*') selObj = h.row.id || null;
+    DS.drag = { kind: 'move', x0: x, d: 0, moved: false, f: h.f };
+    changed(); return;
+  }
+  DS.drag = { kind: 'box', x0: x, y0: y, row: h.row, add: e.shiftKey };
+  DS.box = null;
+});
+dcv.addEventListener('pointermove', e => {
+  const D = DS.drag; if (!D) return;
+  const rc = dcv.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
+  if (D.kind === 'scrub') goto(Math.max(0, Math.min(P.length - 1, xf(x))));
+  else if (D.kind === 'move') { D.d = Math.round((x - D.x0) / DS.fw); D.moved = D.moved || Math.abs(x - D.x0) > 3; drawDope(); }
+  else if (D.kind === 'box') { if (Math.hypot(x - D.x0, y - D.y0) > 5) { DS.box = { x0: D.x0, y0: D.y0, x1: x, y1: y }; drawDope(); } }
+  else if (D.kind === 'gkey') {
+    const o = curObj(), h = dsSize().h, k = D.k, nf = Math.max(0, Math.min(P.length - 1, D.f0 + Math.round((x - D.x0) / DS.fw)));
+    if (nf !== k.f && !D.tr.ks.some(q => q !== k && q.f === nf)) { k.f = nf; D.tr.ks.sort((a, b) => a.f - b.f); }
+    let v = yv(D.tr, gy(D.tr, D.v0, h) + (y - D.y0), h);
+    k.v = D.tr.p === 'x' || D.tr.p === 'y' || D.tr.p === 'rot' ? Math.round(v) : +v.toFixed(3);
+    if (D.tr.p === 'op') k.v = Math.max(0, Math.min(1, k.v));
+    DS.gsel = { p: D.tr.p, f: k.f }; frame = k.f; renderTimeline(); draw(); syncSel();
+  }
+});
+dcv.addEventListener('pointerup', e => {
+  const D = DS.drag; DS.drag = null; if (!D) return;
+  if (D.kind === 'move' && D.moved && D.d) moveSelected(D.d);
+  else if (D.kind === 'move' && !D.moved) goto(D.f);
+  else if (D.kind === 'box') {
+    if (!DS.box) { if (D.row.id !== '*') selObj = D.row.id || null; if (!D.add) DS.sel.clear(); goto(Math.max(0, Math.min(P.length - 1, xf(D.x0)))); }
+    else {
+      const b = DS.box, fa = xf(Math.min(b.x0, b.x1)), fb = xf(Math.max(b.x0, b.x1)), ra = Math.floor((Math.min(b.y0, b.y1) - RULER + DS.sy) / ROWH), rb = Math.floor((Math.max(b.y0, b.y1) - RULER + DS.sy) / ROWH);
+      if (!D.add) DS.sel.clear();
+      dsRows().forEach((r, i) => { if (i >= ra && i <= rb) for (const f of r.frames) if (f >= fa && f <= fb) selectRowKeys(r, f); });
+      DS.box = null; drawDope();
+    }
+  } else if (D.kind === 'gkey') changed();
+});
+dcv.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (e.ctrlKey || e.metaKey) { const rc = dcv.getBoundingClientRect(), x = e.clientX - rc.left, f = (x - nameW() + DS.sx) / DS.fw; DS.fw = Math.max(5, Math.min(60, DS.fw * Math.exp(-e.deltaY * 0.004))); DS.sx = f * DS.fw - (x - nameW()); }
+  else if (e.shiftKey && DS.mode === 'dope') DS.sy = Math.max(0, Math.min(Math.max(0, dsRows().length * ROWH - (dsSize().h - RULER)), DS.sy + e.deltaY));
+  else DS.sx += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY);
+  drawDope();
+}, { passive: false });
+new ResizeObserver(() => drawDope()).observe(dcv);
+
+function selByRow() { const m = new Map(); for (const id of DS.sel) { const i = id.lastIndexOf(':'), r = id.slice(0, i), f = +id.slice(i + 1); if (!m.has(r)) m.set(r, []); m.get(r).push(f); } return m; }
+function moveSelected(d) {
+  const groups = selByRow(), rows = new Map(dsRows().map(r => [r.id, r]));
+  for (const [rid, fs] of groups) {           // no key may land outside the animation or on a key that stays
+    const row = rows.get(rid); if (!row) continue; const set = new Set(fs);
+    for (const f of fs) { const n = f + d; if (n < 0 || n >= P.length || (row.frames.includes(n) && !set.has(n))) { toast(t('dsBlocked')); drawDope(); return; } }
+  }
+  snapshot();
+  for (const [rid, fs] of groups) {
+    const set = new Set(fs);
+    if (rid === '') { for (const k of P.keys) if (set.has(k.frame)) k._m = 1; for (const k of P.keys) if (k._m) { k.frame += d; delete k._m; } sortKeys(); }
+    else { const o = P.objects.find(x => x.id === rid); if (!o) continue; for (const p in o.tracks) { for (const k of o.tracks[p]) if (set.has(k.f)) k._m = 1; for (const k of o.tracks[p]) if (k._m) { k.f += d; delete k._m; } o.tracks[p].sort((a, b) => a.f - b.f); } }
+  }
+  DS.sel = new Set([...DS.sel].map(id => { const i = id.lastIndexOf(':'); return id.slice(0, i) + ':' + (+id.slice(i + 1) + d); }));
+  changed();
+}
+function deleteSelectedKeys() {
+  if (!DS.sel.size) return false;
+  snapshot();
+  for (const [rid, fs] of selByRow()) {
+    if (rid === '') { const keep = P.keys.filter(k => !fs.includes(k.frame)); P.keys = keep.length ? keep : [P.keys[0]]; }
+    else { const o = P.objects.find(x => x.id === rid); if (o) for (const f of fs) OB().delKeys(o, f); }
+  }
+  DS.sel.clear(); changed(); return true;
+}
+$('dsMode').onclick = () => { DS.mode = DS.mode === 'dope' ? 'graph' : 'dope'; $('dsMode').setAttribute('aria-pressed', DS.mode === 'graph'); drawDope(); };
+function jumpKey(dir) {
+  const fs = dsRows()[0].frames; const n = dir > 0 ? fs.find(f => f > frame) : [...fs].reverse().find(f => f < frame);
+  if (n != null) goto(n);
+}
+function bkeys(e) {
+  if (e.target.matches('input,select,textarea') || $('sheet').classList.contains('open')) return false;
+  const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
+  if (modal) {
+    if (k === 'escape') endModal(false); else if (k === 'enter') endModal(true);
+    else if (k === 'x' || k === 'y') { modal.axis = modal.axis === k ? null : k; modalMove(mouse); }
+    e.preventDefault(); return true;
+  }
+  if (m) return false;
+  if (k === 'g' && !e.altKey) { startModal('move'); return true; }
+  if (k === 'r' && !e.altKey) { startModal('rot'); return true; }
+  if (k === 's' && !e.altKey) { startModal('scale'); return true; }
+  if (k === 'i' && e.altKey) { $('delKey').click(); return true; }
+  if (k === 'i') { const o = curObj(); if (o) { snapshot(); OB().keyAll(o, frame); changed(); } else $('addKey').click(); return true; }
+  if (k === 'd' && e.shiftKey) { if (curObj()) { $('objDup').click(); startModal('move'); } return true; }
+  if (k === 'x' || k === 'delete') { if (deleteSelectedKeys()) return true; if (curObj()) { $('objDel').click(); return true; } if (k === 'delete') $('delKey').click(); return true; }
+  if (k === 'h' && e.altKey) { snapshot(); P.objects.forEach(o => o.hidden = false); P.charHidden = false; changed(); return true; }
+  if (k === 'h') { const o = curObj(); snapshot(); if (o) o.hidden = !o.hidden; else P.charHidden = !P.charHidden; changed(); return true; }
+  if (k === 'arrowup') { jumpKey(1); return true; }
+  if (k === 'arrowdown') { jumpKey(-1); return true; }
+  if (k === 'home' && e.shiftKey) { resetView(); return true; }
+  if (k === 'tab') { $('dsMode').click(); return true; }
+  return false;
+}
+addEventListener('keydown', e => { if (bkeys(e)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+
+
 // ---- timeline ----
 function renderTimeline() {
-  const cells = $('cells');
-  if (cells.childElementCount !== P.length) {
-    cells.innerHTML = Array.from({ length: P.length }, (_, f) => `<div class="c" data-f="${f}">${(f + 1) % 5 === 0 || f === 0 ? f + 1 : ''}</div>`).join('');
-  }
   const keyed = new Map(curKeys().map(k => [k.frame, k]));
-  for (const c of cells.children) {
-    const f = +c.dataset.f, k = keyed.get(f);
-    c.className = 'c' + (k ? ' k' + (k.ease === 'step' ? ' e-step' : k.ease.startsWith('plugin:') ? ' e-plug' : '') : '') + (f === frame ? ' on' : '');
-  }
+  drawDope();
   $('fr').textContent = `${frame + 1} / ${P.length}`;
   const has = f => keyed.has(f), k = has(frame);
   $('delKey').disabled = !k || (!selObj && P.keys.length < 2); $('keyL').disabled = !k || frame === 0 || has(frame - 1);
@@ -391,10 +738,9 @@ function curKeys() {
   return OB().keyFrames(o).map(f => ({ frame: f, ease: OB().easeAt(o, f)?.e || 'smooth' }));
 }
 function scrollToFrame() {
-  const c = $('cells').children[frame];
-  if (c) { const tl = $('tl'), l = c.offsetLeft - tl.clientWidth / 2; if (Math.abs(tl.scrollLeft - l) > tl.clientWidth / 3) tl.scrollLeft = l; }
+  const w = dcv.clientWidth, x = fx(frame);
+  if (x < nameW() + 10 || x > w - 10) { DS.sx += x - (nameW() + w) / 2; drawDope(); }
 }
-$('cells').addEventListener('click', e => { const c = e.target.closest('.c'); if (c) goto(+c.dataset.f); });
 function goto(f) { if (playing) stop(); frame = (f + P.length) % P.length; changed(); scrollToFrame(); }
 
 // ---- playback ----
@@ -741,6 +1087,8 @@ function syncObjPanel() {
   $('oFront').setAttribute('aria-pressed', o.z >= 0); $('oFront').textContent = o.z >= 0 ? t('front') : t('behind');
   $('oTextRow').hidden = o.kind !== 'text' && o.kind !== 'thing'; if ((o.kind === 'text' || o.kind === 'thing') && document.activeElement !== $('oText')) $('oText').value = o.text || '';
   $('oImgRow').hidden = o.kind !== 'image';
+  const bad = OB().descendants(o), opts = [['', t('parentNone')], ...PARENT_BONES.map(b => ['bone:' + b, t('character') + ': ' + t('att.' + b)]), ...P.objects.filter(x => !bad.has(x.id)).map(x => [x.id, objName(x)])];
+  $('oParent').innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join(''); $('oParent').value = o.parent || '';
 }
 for (const p in PROP_IN) $(PROP_IN[p]).addEventListener('change', e => {
   const o = curObj(); if (!o || e.target.value === '') return; snapshot();
@@ -760,6 +1108,12 @@ $('oText').addEventListener('focus', () => snapshot());
 $('oColor').addEventListener('input', e => { const o = curObj(); if (!o) return; o.color = e.target.value; draw(); renderLayers(); });
 $('oColor').addEventListener('focus', () => snapshot());
 $('oFront').onclick = () => { const o = curObj(); if (!o) return; snapshot(); o.z = o.z >= 0 ? -1 : 1; changed(); };
+const PARENT_BONES = ['foreR', 'foreL', 'head', 'spine', 'hips', 'footR', 'footL'];
+$('oParent').addEventListener('change', e => {
+  const o = curObj(); if (!o) return; snapshot(); OB().setParent(o, e.target.value, frame);
+  if (e.target.value.startsWith('bone:')) { o.base.x = 0; o.base.y = 0; delete o.tracks.x; delete o.tracks.y; }   // held in the hand / on the head
+  changed();
+});
 function fillMotions() { $('oMotion').innerHTML = OB().MOTIONS.map(m => `<option value="${m}">${t('mot.' + m)}</option>`).join(''); }
 $('oApply').onclick = () => {
   const o = curObj(); if (!o) return; snapshot();
@@ -930,6 +1284,7 @@ function start(saved) {
   if (!p) try { p = JSON.parse(localStorage.getItem('animator.project.v1')); } catch {}
   P = fixProject(p && p.format === 'animator/v1' ? p : sampleProject());
   frame = Math.min(saved?.frame ?? 0, P.length - 1);
+  OB().setResolvers((id, f) => { const w = fk(P, poseAt(P, f))[id]; return w ? new DOMMatrix().translate(w.x1, w.y1).rotate(w.a * 180 / PI) : null; }, () => P.objects);
   fillEase(); fillBg(); fillMotions(); syncFields(); changed();
   new ResizeObserver(fit).observe($('stage'));
   window.claude?.hot?.snapshot?.(() => ({ p: P, frame }));
