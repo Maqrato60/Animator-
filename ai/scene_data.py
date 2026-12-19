@@ -6,6 +6,8 @@ normalize()/tokenize() must match web/scene-ai.js exactly.
 """
 import random, re, unicodedata
 import scene_vocab as V
+import json, os
+LEX = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lexicon.json'), encoding='utf-8'))
 
 LANGS = ['pl', 'en', 'fr', 'de']
 SPECIAL = {'ł': 'l', 'Ł': 'l', 'ß': 'ss', 'æ': 'ae', 'œ': 'oe', 'Æ': 'ae', 'Œ': 'oe', 'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'Ä': 'ae', 'Ö': 'oe', 'Ü': 'ue'}
@@ -28,10 +30,12 @@ def build_tags():
     t += ['OBJ_' + k for k in V.OBJECTS] + ['BG_' + k for k in V.BACKGROUNDS] + ['COL_' + k for k in V.COLORS]
     t += ['SIZE_' + k for k in V.SIZES] + ['MOT_' + k for k in V.MOTIONS] + ['DIR_' + k for k in V.DIRS]
     t += ['SPD_' + k for k in V.SPEEDS] + ['HGT_' + k for k in V.HEIGHTS] + ['NUM_%d' % n for n in V.NUMBERS]
-    return t
+    return t + ['OBJ_ANY']   # appended last so older checkpoints keep their tag order
 
 
 TAGS = build_tags()
+# nouns that are objects now; the unknown list keeps only words that are not things
+UNKNOWN = {l: [w for w in ws if w not in LEX['words']] for l, ws in V.UNKNOWN.items()}
 
 
 def phrase(p, tag):
@@ -54,6 +58,22 @@ def adj(stems, lang, rng):
     if lang == 'de' and s not in ('lila', 'rosa', 'orange', 'riesen', 'mittelgross', 'mini'):
         return s + rng.choice(V.DE_ADJ_END)
     return s
+
+
+def inflect(w, lang, rng):
+    if rng.random() < 0.45:
+        return w
+    if lang == 'pl':
+        if w.endswith('a'):
+            return w[:-1] + rng.choice(['e', 'y', 'i', 'a', 'ie', 'ami', 'om'])
+        if w.endswith(('o', 'e')):
+            return w[:-1] + rng.choice(['a', 'u', 'em', 'ie'])
+        return w + rng.choice(['a', 'u', 'em', 'y', 'i', 'owi', 'ow', 'ami'])
+    if lang == 'de':
+        return w + rng.choice(['e', 'en', 'n', 's', 'es'])
+    if lang == 'en':
+        return w + rng.choice(['s', 'es'])
+    return w + 's'
 
 
 def typo(w, rng):
@@ -86,7 +106,7 @@ class Gen:
 
     def obj_np(self, lang, kind=None):
         r = self.r
-        kind = kind or r.choice(list(V.OBJECTS))
+        kind = kind or ('thing' if r.random() < 0.45 else r.choice(list(V.OBJECTS)))
         out = []
         if lang in ('en', 'fr', 'de') and r.random() < 0.6:
             out += [(w, 'O') for w in tokenize(r.choice(V.ARTICLES[lang]))]
@@ -107,7 +127,10 @@ class Gen:
         r.shuffle(pre)
         for p in pre:
             out += p
-        out += [(w, 'OBJ_' + kind) for w in tokenize(self.pick(V.OBJECTS[kind], lang))]
+        if kind == 'thing':
+            out += [(inflect(r.choice(LEX['names'][lang]), lang, r), 'OBJ_ANY')]
+        else:
+            out += [(w, 'OBJ_' + kind) for w in tokenize(self.pick(V.OBJECTS[kind], lang))]
         if col and col_after:
             out += col
         if kind == 'text':
@@ -119,7 +142,7 @@ class Gen:
 
     def motion(self, lang, kind):
         r = self.r
-        if kind == 'character':
+        if kind in ('character', 'thing'):
             m = r.choice(list(V.MOTIONS))
         elif kind in ('car',):
             m = r.choice(['move', 'move', 'shake', 'spin', 'jump', 'fade_in', 'fade_out', 'grow', 'roll', 'fall'])
@@ -129,7 +152,11 @@ class Gen:
             m = r.choice(['float', 'float', 'move', 'jump', 'spin', 'swing', 'fade_in'])
         else:
             m = r.choice([k for k in V.MOTIONS if k not in V.HUMAN_ONLY] + ['bounce', 'move', 'spin'])
+        if r.random() < 0.07:   # a verb the model does not know: reported, not glued to the object
+            return [(r.choice(UNKNOWN[lang]), 'UNK')]
         words = phrase(self.pick(V.MOTIONS[m], lang), 'MOT_' + m)
+        if lang == 'pl' and r.random() < 0.5:   # participle endings: skaczacy, skaczacego, skaczaca ...
+            words = [(w[:-3] + r.choice(['acy', 'aca', 'ace', 'acego', 'acej', 'acym', 'acych']) if t != 'O' and w.endswith(('acy', 'aca', 'ace')) else w, t) for w, t in words]
         mods = []
         if r.random() < 0.3:
             d = r.choice(list(V.DIRS)); mods.append(phrase(self.pick(V.DIRS[d], lang), 'DIR_' + d))
@@ -178,11 +205,7 @@ class Gen:
         for oi in range(nobj):
             if oi:
                 out += [(w, 'O') for w in tokenize(self.pick(V.AND, lang))] if r.random() < 0.6 else [(w, 'THEN') for w in tokenize(self.pick(V.THEN, lang))]
-            if r.random() < 0.08:  # unknown object instead of a known one
-                np = [(r.choice(V.UNKNOWN[lang]), 'UNK')]
-                kind = 'ball'
-            else:
-                np, kind = self.obj_np(lang)
+            np, kind = self.obj_np(lang)
             nm = 0 if kind in ('tree', 'sun', 'cloud') and r.random() < 0.5 else (1 if r.random() < 0.6 else r.randint(2, 3))
             mots = []
             for mi in range(nm):
@@ -204,7 +227,7 @@ class Gen:
             if r.random() < 0.08:
                 res += [(x, 'O') for x in tokenize(self.pick(V.FILLER, lang))]
             if r.random() < 0.03:
-                res.append((r.choice(V.UNKNOWN[lang]), 'UNK'))
+                res.append((r.choice(UNKNOWN[lang]), 'UNK'))
             res.append((w, t))
         if r.random() < 0.05:
             res.append((''.join(r.choice('abcdefghijklmnoprstuwz') for _ in range(r.randint(4, 9))), 'UNK'))

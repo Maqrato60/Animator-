@@ -3,7 +3,9 @@
 // (characters -> word vectors -> bidirectional GRU) tags every word, then the plan
 // is assembled from the tags. Needs web/scene-ai-weights.js (made by ai/export_scene.py).
 //
-//   AnimatorSceneAI.parse(text) -> { background, objects: [{kind, color?, size?, text?, count?, motions: [...]}], unknown }
+//   AnimatorSceneAI.parse(text) -> { background, objects: [{kind, name?, emoji?, color?, size?, text?, count?, motions: [...]}], unknown }
+//   Any other noun becomes {kind: 'thing', name, emoji}: the picture comes from an emoji word list
+//   (emojibase-data, MIT, Unicode CLDR names in PL/EN/FR/DE); emoji is null when nothing matches.
 //   AnimatorSceneAI.tag(text)   -> [{word, tag}] (what the network saw, for debugging)
 (function () {
   'use strict';
@@ -99,6 +101,24 @@
     });
   }
 
+  // ---- thing name -> emoji (exact, then the same stem: "krowe" -> "krowa") ----
+  const LEX = W.lexicon || {}, LEXW = Object.keys(LEX), FILL = new Set(W.fillers || []);
+  function findEmoji(w, strict) {
+    if (LEX[w]) return LEX[w];
+    for (let cut = 1; cut <= (strict ? 2 : 3); cut++) {
+      const stem = w.slice(0, w.length - cut);
+      if (stem.length < (strict ? 4 : 3)) break;
+      let best = null, bd = 1e9;
+      for (const k of LEXW) {
+        if (!k.startsWith(stem)) continue;
+        const d = Math.abs(k.length - w.length) + (k.length - stem.length);
+        if (d < bd) { bd = d; best = k; }
+      }
+      if (best && bd <= (strict ? 3 : 6)) return LEX[best];
+    }
+    return null;
+  }
+
   // ---- tags -> scene plan ----
   const HUMAN = new Set(['walk', 'run', 'wave', 'kick', 'punch', 'squat', 'bow', 'cheer', 'dance', 'idle']);
   const COLORS = W.colors;
@@ -109,9 +129,14 @@
     const U = [];
     tags.forEach((t, i) => {
       const last = U[U.length - 1];
-      if (last && last.tag === t && t !== 'O' && t !== 'UNK' && t !== 'TXTC' && t !== 'QTEXT' && !t.startsWith('NUM') && !t.startsWith('OBJ')) last.words.push(list[i].orig);
+      if (last && last.tag === t && t !== 'O' && t !== 'UNK' && t !== 'TXTC' && t !== 'QTEXT' && !t.startsWith('NUM') && !(t.startsWith('OBJ') && t !== 'OBJ_ANY')) last.words.push(list[i].orig);
       else U.push({ tag: t, words: [list[i].orig] });
     });
+    // a plain word the network passed over that is exactly a known thing name ("duch") is a thing
+    for (const u of U) if (u.tag === 'O' && u.words.length === 1) {
+      const w = normalize(u.words[0]).replace(/[^a-z0-9]/g, '');
+      if (w.length >= 3 && !FILL.has(w) && LEX[w]) u.tag = 'UNK';
+    }
     const sig = U.map((u, i) => i).filter(i => U[i].tag !== 'O');
     const prevSig = i => { const k = sig.indexOf(i); return k > 0 ? U[sig[k - 1]] : null; };
     const nextSig = i => { const k = sig.indexOf(i); return k >= 0 && k < sig.length - 1 ? U[sig[k + 1]] : null; };
@@ -124,6 +149,17 @@
         if (t.startsWith('OBJ_')) return true;
         if (t === 'O') { if (U[k].words.some(w => CONJ.has(normalize(w)))) return false; continue; }
         if (MODS.test(t) || t.startsWith('COL_') || t.startsWith('SIZE_')) continue;
+        return false;
+      }
+      return false;
+    };
+    // "mysz ucieka przed kotem": a motion right after its object (no "and" between) is that object's
+    const followsObject = i => {
+      for (let k = i - 1; k >= 0; k--) {
+        const t = U[k].tag;
+        if (t.startsWith('OBJ_') || (t === 'UNK' && U[k].thing)) return true;
+        if (t === 'O') { if (U[k].words.some(w => CONJ.has(normalize(w)))) return false; continue; }
+        if (MODS.test(t) || t.startsWith('COL_') || t.startsWith('SIZE_') || t === 'QTEXT' || t === 'TXTC') continue;
         return false;
       }
       return false;
@@ -149,7 +185,13 @@
     };
     for (const i of sig) {
       const u = U[i], t = u.tag, val = t.slice(t.indexOf('_') + 1);
-      if (t === 'UNK') { unknown.push(...u.words.filter(Boolean)); continue; }
+      if (t === 'UNK') {
+        // a word the network did not place, but which is a known thing name, becomes that thing
+        const w = normalize(u.words.join('')).replace(/[^a-z0-9]/g, ''), p = prevSig(i);
+        const e = w.length >= 3 && !(p && p.tag.startsWith('OBJ_')) ? findEmoji(w, true) : null;
+        if (e) { u.thing = true; const o = newObj('thing'); o.name = u.words.join(' '); o.emoji = e; continue; }
+        unknown.push(...u.words.filter(Boolean)); continue;
+      }
       if (t.startsWith('COL_')) {
         const hex = COLORS[val], p = prevSig(i), n = nextSig(i);
         if (isBg(n) || (p && p.tag === 'BGW')) bgColor = hex;
@@ -162,7 +204,11 @@
         const n = nextSig(i), v = +val;
         if (n && n.tag === 'TIMESW') modify('times', v); else pend.count = v;
       } else if (t === 'X2' || t === 'X3') modify('times', t === 'X2' ? 2 : 3);
-      else if (t.startsWith('OBJ_')) {
+      else if (t === 'OBJ_ANY') {
+        const name = u.words.join(' '), o = newObj('thing');
+        const ws = name.split(' ').map(x => normalize(x).replace(/[^a-z0-9]/g, '')).filter(Boolean);
+        o.name = name; o.emoji = findEmoji(ws.join('')) || ws.slice().reverse().map(findEmoji).find(Boolean) || null;
+      } else if (t.startsWith('OBJ_')) {
         const o = newObj(val);
         if (val === 'text') { const n = U[i + 1]; if (n && n.tag === 'QTEXT') { o.text = quoted[quoteIdx++]; n.used = true; } }
       } else if (t === 'QTEXT') {
@@ -174,7 +220,7 @@
         if (cur && cur.kind === 'text') cur.text = cur.text ? cur.text + ' ' + txt : txt; else newObj('text').text = txt;
       } else if (t.startsWith('MOT_')) {
         const m = { type: val }; apply(m, pendMods); pendMods = {};
-        if (!cur || leadsIntoObject(i)) pendMotions.push(m);
+        if (!cur || (!followsObject(i) && leadsIntoObject(i))) pendMotions.push(m);
         else cur.motions.push(m);
         lastMotion = m;
       } else if (t.startsWith('DIR_')) modify('dir', val);
