@@ -10,7 +10,7 @@
   const KINDS = ['ball', 'box', 'star', 'triangle', 'heart', 'text', 'image', 'sun', 'cloud', 'tree', 'car', 'bird', 'fish'];
   const BGS = ['plain', 'sky', 'grass', 'sunset', 'night', 'sea', 'space', 'city', 'room'];
   const COLORS = { ball: '#ff4f2e', box: '#1f7a8c', star: '#ffc23d', triangle: '#7b5cff', heart: '#e8345a', text: '#17171c', sun: '#ffc23d', cloud: '#ffffff', tree: '#2f9e44', car: '#e03131', bird: '#364fc7', fish: '#ff922b', image: '#ffffff' };
-  const SIZES = { ball: 70, box: 80, star: 90, triangle: 90, heart: 80, text: 64, image: 200, sun: 110, cloud: 150, tree: 170, car: 160, bird: 70, fish: 90 };
+  const SIZES = { thing: 110, ball: 70, box: 80, star: 90, triangle: 90, heart: 80, text: 64, image: 200, sun: 110, cloud: 150, tree: 170, car: 160, bird: 70, fish: 90 };
 
   const EASE = {
     linear: t => t, smooth: t => t * t * (3 - 2 * t), in: t => t * t, out: t => 1 - (1 - t) * (1 - t), step: () => 0
@@ -72,6 +72,7 @@
     if (o.kind === 'cloud' || o.kind === 'car') return [s / 2, s * 0.32];
     if (o.kind === 'tree') return [s * 0.32, s / 2];
     if (o.kind === 'fish' || o.kind === 'bird') return [s / 2, s * 0.32];
+    if (o.kind === 'thing' && !o.emoji) { ctx.save(); ctx.font = `800 ${s * 0.22}px Manrope, sans-serif`; const w = ctx.measureText(o.text || '?').width; ctx.restore(); return [Math.max(s * 0.45, w / 2 + s * 0.12), s * 0.32]; }
     return [s / 2, s / 2];
   }
   const LINE = '#15151a';
@@ -138,6 +139,18 @@
         ctx.beginPath(); ctx.moveTo(-s * 0.05, -s * 0.05); ctx.quadraticCurveTo(-s * 0.2, -s * 0.45, s * 0.12, -s * 0.12); ctx.fillStyle = shade(c, 0.3); ctx.fill(); ctx.stroke();
         ctx.fillStyle = '#ffa94d'; ctx.beginPath(); ctx.moveTo(s * 0.28, -s * 0.04); ctx.lineTo(s * 0.46, s * 0.02); ctx.lineTo(s * 0.28, s * 0.07); ctx.closePath(); ctx.fill();
         ctx.fillStyle = LINE; ctx.beginPath(); ctx.arc(s * 0.17, -s * 0.06, s * 0.035, 0, TAU); ctx.fill(); break;
+      }
+      case 'thing': {          // anything the AI knows by name: its emoji, or a labelled blob
+        if (o.emoji) {
+          ctx.font = `${s}px "Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(o.emoji, 0, s * 0.06);
+        } else {
+          const [hw, hh] = half(o, ctx);
+          ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(-hw, -hh, hw * 2, hh * 2, hh); ctx.fill(); ctx.stroke();
+          ctx.font = `800 ${s * 0.22}px Manrope, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillStyle = shade(c, -0.6) === c ? '#fff' : (parseInt(c.slice(1), 16) > 0x999999 ? LINE : '#fff'); ctx.fillText(o.text || '?', 0, 1);
+        }
+        break;
       }
       case 'fish': {
         ctx.fillStyle = c; ctx.beginPath(); ctx.ellipse(s * 0.05, 0, s * 0.32, s * 0.2, 0, 0, TAU); ctx.fill(); ctx.stroke();
@@ -218,6 +231,7 @@
   // ---- ready-made motions: each adds keys from frame `start` and returns the frame it ends on ----
   const MOTIONS = ['bounce', 'fall', 'jump', 'move', 'roll', 'fly', 'spin', 'swing', 'shake', 'float', 'pulse', 'grow', 'shrink', 'fade_in', 'fade_out', 'orbit'];
   const SPEED = { slow: 0.65, normal: 1, fast: 1.5 };
+  const ACTS = ['walk', 'run', 'dance', 'wave', 'cheer', 'kick', 'punch', 'squat', 'bow', 'idle'];   // human moves, done by any object
   function bottomOf(o, ctx) { return half(o, ctx)[1]; }
   function applyMotion(o, type, opts = {}) {
     const fps = opts.fps || 12, W = opts.width || 640, sp = SPEED[opts.speed] || 1, ctx = opts.ctx;
@@ -292,6 +306,37 @@
         k('sx', f, a, 'out'); k('sy', f, type === 'grow' ? 0.2 : st.sy, 'out'); k('sx', f + d, b, 'smooth'); k('sy', f + d, type === 'grow' ? st.sy : 0.2, 'smooth'); return f + d;
       }
       case 'fade_in': case 'fade_out': { const d = sec(1); k('op', f, type === 'fade_in' ? 0 : 1, 'smooth'); k('op', f + d, type === 'fade_in' ? 1 : 0, 'smooth'); return f + d; }
+      case 'walk': case 'run': {         // travel with a step bob and a little side-to-side wiggle
+        const run = type === 'run', d = sec(run ? 1.8 : 3), step = Math.max(2, Math.round(sec(run ? 0.18 : 0.32)));
+        const dx = (dirX || (st.x < W / 2 ? 1 : -1)) * (opts.dist || W * 0.6), bob = run ? 14 : 7, tilt = run ? 8 : 5;
+        k('x', f, st.x, 'linear'); k('x', f + d, st.x + dx, 'linear');
+        for (let i = 0, n = 0; i <= d; i += step, n++) { k('y', f + i, st.y - (n % 2 ? bob : 0), n % 2 ? 'in' : 'out'); k('rot', f + i, st.rot + (n % 2 ? 0 : (n % 4 ? tilt : -tilt)) * (run ? 1.2 : 1), 'smooth'); }
+        k('y', f + d, st.y, 'smooth'); k('rot', f + d, st.rot, 'smooth');
+        return f + d;
+      }
+      case 'dance': {
+        const n = Math.max(4, times * 4), d = sec(0.3);
+        for (let i = 0; i <= n; i++) { k('y', f + d * i, st.y - (i % 2 ? 16 : 0), i % 2 ? 'in' : 'out'); k('rot', f + d * i, st.rot + (i % 4 === 1 ? 12 : i % 4 === 3 ? -12 : 0), 'smooth'); }
+        return f + d * n;
+      }
+      case 'wave': case 'cheer': {
+        const n = Math.max(type === 'cheer' ? 3 : 2, times), d = sec(0.25);
+        for (let i = 0; i < n; i++) { const a = f + d * 2 * i; k('y', a, st.y, 'out'); k('rot', a, st.rot, 'smooth'); k('y', a + d, st.y - (type === 'cheer' ? 40 : 14), 'in'); k('rot', a + d, st.rot + (i % 2 ? -14 : 14), 'smooth'); }
+        f += d * 2 * n; k('y', f, st.y, 'smooth'); k('rot', f, st.rot, 'smooth'); return f;
+      }
+      case 'kick': case 'punch': {
+        const dir = dirX || (st.sx < 0 ? 1 : -1), d = sec(0.12);
+        k('x', f, st.x, 'smooth'); k('x', f + d * 2, st.x - dir * 10, 'in'); k('x', f + d * 3, st.x + dir * 40, 'out'); k('x', f + d * 7, st.x, 'smooth');
+        k('rot', f, st.rot, 'smooth'); k('rot', f + d * 3, st.rot + dir * (type === 'kick' ? -12 : 8), 'smooth'); k('rot', f + d * 7, st.rot, 'smooth');
+        return f + d * 7;
+      }
+      case 'squat': {
+        const n = Math.max(1, times), d = sec(0.4), h = half(o, ctx)[1];
+        for (let i = 0; i < n; i++) { k('sy', f, st.sy, 'smooth'); k('y', f, st.y, 'smooth'); k('sy', f + d, st.sy * 0.7, 'smooth'); k('y', f + d, st.y + h * 0.3 * st.sy, 'smooth'); f += 2 * d; k('sy', f, st.sy, 'smooth'); k('y', f, st.y, 'smooth'); }
+        return f;
+      }
+      case 'bow': { const d = sec(0.5), dir = st.sx < 0 ? -1 : 1; k('rot', f, st.rot, 'smooth'); k('rot', f + d, st.rot - 30 * dir, 'smooth'); k('rot', f + d * 2, st.rot - 30 * dir, 'smooth'); k('rot', f + d * 3, st.rot, 'smooth'); return f + d * 3; }
+      case 'idle': { const n = Math.max(2, times * 2), d = sec(0.8); for (let i = 0; i <= n; i++) { const b = i % 2 ? 1.04 : 1; k('sx', f + d * i, st.sx * b, 'smooth'); k('sy', f + d * i, st.sy * b, 'smooth'); } return f + d * n; }
       case 'orbit': {
         const d = sec(3) * times, r = 110, step = Math.max(1, Math.round(fps / 8)), cx = st.x, cy = st.y + r;
         for (let i = 0; i <= d; i += step) { const a = -Math.PI / 2 + i / d * TAU * times; k('x', f + i, cx + Math.cos(a) * r, 'linear'); k('y', f + i, cy + Math.sin(a) * r, 'linear'); }
@@ -392,5 +437,5 @@
     return out;
   }
 
-  window.AnimObjects = { make, KINDS, BGS, PROPS, MOTIONS, COLORS, SIZES, FLOOR, valueAt, stateAt, setKey, setProp, keyFrames, keyAll, delKeys, moveKeys, easeAt, setEase, clearKeys, drawObj, hitObj, frameOf, half, drawBackground, applyMotion, readSentence, norm };
+  window.AnimObjects = { make, ACTS, KINDS, BGS, PROPS, MOTIONS, COLORS, SIZES, FLOOR, valueAt, stateAt, setKey, setProp, keyFrames, keyAll, delKeys, moveKeys, easeAt, setEase, clearKeys, drawObj, hitObj, frameOf, half, drawBackground, applyMotion, readSentence, norm };
 })();

@@ -739,7 +739,7 @@ function syncObjPanel() {
   if (document.activeElement !== $('oName')) $('oName').value = objName(o);
   $('oColor').value = /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#ff4f2e';
   $('oFront').setAttribute('aria-pressed', o.z >= 0); $('oFront').textContent = o.z >= 0 ? t('front') : t('behind');
-  $('oTextRow').hidden = o.kind !== 'text'; if (o.kind === 'text' && document.activeElement !== $('oText')) $('oText').value = o.text || '';
+  $('oTextRow').hidden = o.kind !== 'text' && o.kind !== 'thing'; if ((o.kind === 'text' || o.kind === 'thing') && document.activeElement !== $('oText')) $('oText').value = o.text || '';
   $('oImgRow').hidden = o.kind !== 'image';
 }
 for (const p in PROP_IN) $(PROP_IN[p]).addEventListener('change', e => {
@@ -872,12 +872,13 @@ function buildScene(sc, add) {
   const fps = P.fps || 12, list = [];
   for (const d of others) for (let c = 0; c < Math.min(10, d.count || 1); c++) list.push([d, c]);
   list.forEach(([d, c], i) => {
-    const kind = O.KINDS.includes(d.kind) ? d.kind : 'ball';
+    const kind = O.KINDS.includes(d.kind) || d.kind === 'thing' ? d.kind : 'ball';
     const size = (O.SIZES[kind] || 80) * (d.size === 'big' ? 1.5 : d.size === 'small' ? 0.6 : 1);
     const x = Math.round(P.width * (i + 1 + (chars.length ? 0.6 : 0)) / (list.length + 1 + (chars.length ? 0.6 : 0)));
-    const o = O.make(kind, { x, y: 200, size, color: d.color, text: d.text });
-    o.name = '';
-    const mt = (d.motions || []).filter(m => O.MOTIONS.includes(m.type));
+    const o = O.make(kind, { x, y: 200, size, color: d.color, text: kind === 'thing' ? d.name : d.text });
+    if (kind === 'thing') { o.emoji = d.emoji || null; o.name = d.name || ''; if (!d.color) o.color = '#9775fa'; }
+    if (kind !== 'thing') o.name = '';
+    const mt = (d.motions || []).filter(m => O.MOTIONS.includes(m.type) || (kind === 'thing' && O.ACTS.includes(m.type)));
     const drops = mt.some(m => m.type === 'bounce' || m.type === 'fall');
     if (SKY.includes(kind)) o.base.y = kind === 'sun' ? 80 : 70 + (i % 3) * 30;
     else if (drops) o.base.y = 90;
@@ -888,9 +889,11 @@ function buildScene(sc, add) {
     if (kind === 'car' && !mt.length) mt.push({ type: 'move', dir: 'right' });
     if (kind === 'ball' && !mt.length) mt.push({ type: 'bounce' });
     // things that travel start on the side they leave from
-    const dir = mt.find(m => ['move', 'roll', 'fly'].includes(m.type) || (m.type === 'bounce' && m.dir))?.dir;
+    let dir = mt.find(m => ['move', 'roll', 'fly', 'walk', 'run'].includes(m.type) || (m.type === 'bounce' && m.dir))?.dir;
+    if (!dir && kind === 'thing' && mt.some(m => m.type === 'walk' || m.type === 'run')) { dir = 'right'; mt.forEach(m => { if ((m.type === 'walk' || m.type === 'run') && !m.dir) m.dir = 'right'; }); }
     if (dir === 'right') o.base.x = Math.round(P.width * 0.15 + c * 20); else if (dir === 'left') o.base.x = Math.round(P.width * 0.85 - c * 20);
     if (kind === 'car' || kind === 'fish') o.base.sx = dir === 'left' ? -1 : 1;
+    if (kind === 'thing' && o.emoji && dir === 'right') o.base.sx = -1;   // emoji animals face left: turn them to walk right
     if (c && !SKY.includes(kind) && !GROUND.includes(kind)) o.base.y += (c % 2 ? 1 : -1) * Math.ceil(c / 2) * 45;
     if (dir === 'right') o.base.x -= c * 40; else if (dir === 'left') o.base.x += c * 40;
     P.objects.push(o);
