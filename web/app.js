@@ -1201,10 +1201,77 @@ function runAI() {
 }
 
 const SKY = ['sun', 'cloud', 'bird'], GROUND = ['tree', 'car', 'box'];
+// where something is at frame f, for motions aimed at it (objects, or the character's body)
+function targetPos(t, f) {
+  const O = OB();
+  if (t === 'char') { const q = poseAt(P, f); return q ? { x: q.x, y: q.y, hw: 30, hh: 80 } : null; }
+  if (!t) return null;
+  const st = O.stateAt(t, f), [hw, hh] = O.half(t, ctx);
+  return { x: st.x, y: st.y, hw: hw * Math.abs(st.sx), hh: hh * Math.abs(st.sy) };
+}
+function planV2(built, ids, start, fps) {
+  const O = OB(), byObj = new Map(built.map(b => [b.o, b]));
+  // 1) places: "the cat on the box", "a ball on the left"
+  for (const { o, d, c } of built) {
+    const at = d.at; if (!at) continue;
+    const st = O.stateAt(o, start), [hw, hh] = O.half(o, ctx);
+    if (at.place) { const p = O.placeXY(at.place, o, P.width, ctx, st); o.base.x = p.x + c * 40; if (at.place === 'top') o.base.y = p.y; continue; }
+    const tg = ids[at.target], tp = targetPos(tg, start); if (!tp) continue;
+    const gap = tp.hw + hw + 6 + c * 30;
+    switch (at.rel) {
+      case 'on': case 'above': o.base.x = tp.x; o.base.y = tp.y - tp.hh - hh - (at.rel === 'above' ? 60 : 0); break;
+      case 'under': o.base.x = tp.x; o.base.y = O.FLOOR - hh; if (tg !== 'char') { tg.base.y = O.FLOOR - hh * 2 - tp.hh - 4; } break;
+      case 'left_of': o.base.x = tp.x - gap; break;
+      case 'right_of': case 'next_to': o.base.x = tp.x + gap; break;
+      case 'behind': case 'in': o.base.x = tp.x; o.z = tg !== 'char' ? (tg.z || 0) - 1 : -1; if (at.rel === 'in') o.base.y = tp.y; break;
+    }
+  }
+  // chasers start behind what they chase, followers a bit further back
+  for (const { o, d, mt } of built) {
+    const m = mt.find(m => ['chase', 'follow'].includes(m.type)), tg = m && ids[m.target];
+    if (!tg || tg === 'char' || d.at) continue;
+    const tdir = { right: 1, left: -1 }[(byObj.get(tg)?.mt || []).find(x => x.dir)?.dir] || (tg.base.x < P.width / 2 ? 1 : -1);
+    const [hw] = O.half(o, ctx), [thw] = O.half(tg, ctx);
+    tg.base.x = Math.max(thw + hw * 2 + 30, Math.min(P.width - thw - hw * 2 - 30, tg.base.x));
+    o.base.x = tg.base.x - tdir * (thw + hw + (m.type === 'follow' ? 90 : 30)); o.base.y = O.FLOOR - O.half(o, ctx)[1];
+  }
+  // 2) carrying: the carried thing rides on the carrier (or in the character's hand)
+  for (const { o, mt } of built) for (const m of mt) if (m.type === 'carry') {
+    const tg = ids[m.target]; if (!tg || tg === 'char' || tg === o) continue;
+    const [, ohh] = O.half(o, ctx), [, thh] = O.half(tg, ctx);
+    tg.parent = o.id; tg.base.x = 0; tg.base.y = -(ohh + thh); delete tg.tracks.x; delete tg.tracks.y;
+  }
+  // 3) one timeline: each motion starts when the one before ends, unless it says "with" (same time) or has a delay
+  const spawn = (kind, opts) => { const x = OB().make(kind, opts); x.name = ''; P.objects.push(x); return x; };
+  const order = built.slice(), firstStart = new Map();
+  // things being chased move first so the chaser can aim at where they really are
+  const chased = new Set(); for (const b of built) for (const m of b.mt) if (['chase', 'follow', 'flee'].includes(m.type) && ids[m.target] && ids[m.target] !== 'char') chased.add(ids[m.target]);
+  order.sort((a, b) => (chased.has(b.o) ? 1 : 0) - (chased.has(a.o) ? 1 : 0));
+  let cursor = start, prevStart = start, end = start;
+  for (const { o, c, mt } of order) {
+    for (const m of mt) {
+      const tg = ids[m.target];
+      let s = m.with ? prevStart : cursor;
+      if (['chase', 'follow', 'flee'].includes(m.type) && tg && firstStart.has(tg)) s = firstStart.get(tg) + Math.round(fps * 0.3);
+      s += Math.round((+m.delay || 0) * fps) + c * Math.round(fps * 0.25);
+      let e = O.REL.includes(m.type)
+        ? O.relMotion(o, m, { ...opt2(m, s), targetPos: f => targetPos(tg, f), target: tg && tg !== 'char' ? tg : null, spawn })
+        : O.applyMotion(o, m.type, opt2(m, s));
+      if (m.say && m.type !== 'talk') O.relMotion(o, { type: 'talk', say: m.say }, { ...opt2(m, s), spawn });
+      if (+m.duration > 0) e = O.retime(o, s, e, s + Math.round(+m.duration * fps));
+      if (!firstStart.has(o)) firstStart.set(o, s);
+      prevStart = s; cursor = Math.max(cursor, e); end = Math.max(end, e);
+    }
+  }
+  return end;
+  function opt2(m, f) { return { start: f, fps, width: P.width, ctx, speed: m.speed, dir: m.dir, times: m.times, height: m.height === 'high' ? 210 : m.height === 'low' ? 70 : undefined }; }
+}
 function buildScene(sc, add) {
   const O = OB(), ai = window.Animator.ai, before = JSON.stringify(P);
   snapshot();
   const start = add ? P.length : 0, objs = sc.objects || [];
+  // plan v2 (ids, places, timing, motions between objects) -> one shared timeline; older plans keep objects in parallel
+  const v2 = objs.some(o => o.id || o.at || (o.motions || []).some(m => m.target || m.to || m.with || m.delay || m.duration || m.say || O.REL.includes(m.type)));
   const chars = objs.filter(o => o.kind === 'character'), others = objs.filter(o => o.kind !== 'character');
   if (!add) { P.objects = []; P.loop = false; P.charHidden = !chars.length; P.bgKind = 'plain'; }
   else if (chars.length) P.charHidden = false;
@@ -1214,7 +1281,8 @@ function buildScene(sc, add) {
   }
   let end = start;
   if (chars.length && ai) {
-    const ms = chars[0].motions.filter(m => ai.labels.includes(m.type));
+    const CH = { chase: 'run', flee: 'run', follow: 'walk', go_to: 'walk', meet: 'walk', hug: 'cheer', talk: 'wave', look: 'idle', sleep: 'idle', eat: 'idle', push: 'punch', throw: 'punch', carry: 'walk' };
+    const ms = (chars[0].motions || []).map(m => CH[m.type] ? { ...m, type: CH[m.type] } : m).filter(m => ai.labels.includes(m.type));
     const words = ms.map(m => (m.speed === 'fast' ? 'fast ' : m.speed === 'slow' ? 'slow ' : '') + m.type).join(' then ') || 'idle';
     const last = add && P.keys.length ? P.keys[P.keys.length - 1] : null;
     const g = ai.generateKeys(words, { startFrame: start + (last ? 6 : 0), x: last ? last.pose.x : (others.length ? 140 : 220), stage: aiStage ? P.width : 0 });
@@ -1223,7 +1291,7 @@ function buildScene(sc, add) {
       sortKeys(); P.fps = g.fps; end = Math.max(end, g.length);
     }
   }
-  const fps = P.fps || 12, list = [];
+  const fps = P.fps || 12, list = [], built = [], ids = {};
   for (const d of others) for (let c = 0; c < Math.min(10, d.count || 1); c++) list.push([d, c]);
   list.forEach(([d, c], i) => {
     const kind = O.KINDS.includes(d.kind) || d.kind === 'thing' ? d.kind : 'ball';
@@ -1232,7 +1300,7 @@ function buildScene(sc, add) {
     const o = O.make(kind, { x, y: 200, size, color: d.color, text: kind === 'thing' ? d.name : d.text });
     if (kind === 'thing') { o.emoji = d.emoji || null; o.name = d.name || ''; if (!d.color) o.color = '#9775fa'; }
     if (kind !== 'thing') o.name = '';
-    const mt = (d.motions || []).filter(m => O.MOTIONS.includes(m.type) || (kind === 'thing' && O.ACTS.includes(m.type)));
+    const mt = (d.motions || []).filter(m => O.MOTIONS.includes(m.type) || O.REL.includes(m.type) || (kind === 'thing' && O.ACTS.includes(m.type))).map(m => ({ ...m }));
     const drops = mt.some(m => m.type === 'bounce' || m.type === 'fall');
     if (SKY.includes(kind)) o.base.y = kind === 'sun' ? 80 : 70 + (i % 3) * 30;
     else if (drops) o.base.y = 90;
@@ -1250,11 +1318,18 @@ function buildScene(sc, add) {
     if (kind === 'thing' && o.emoji && dir === 'right') o.base.sx = -1;   // emoji animals face left: turn them to walk right
     if (c && !SKY.includes(kind) && !GROUND.includes(kind)) o.base.y += (c % 2 ? 1 : -1) * Math.ceil(c / 2) * 45;
     if (dir === 'right') o.base.x -= c * 40; else if (dir === 'left') o.base.x += c * 40;
-    P.objects.push(o);
-    let f = start + c * Math.round(fps * 0.25);
-    for (const m of mt) f = O.applyMotion(o, m.type, { start: f, fps, width: P.width, ctx, speed: m.speed, dir: m.dir, times: m.times, height: m.height === 'high' ? 210 : m.height === 'low' ? 70 : undefined });
-    end = Math.max(end, f);
+    P.objects.push(o); built.push({ o, d, c, mt });
+    if (d.id && !c) ids[d.id] = o;
   });
+  for (const d of chars) if (d.id) ids[d.id] = 'char';
+  const opt = (m, f) => ({ start: f, fps, width: P.width, ctx, speed: m.speed, dir: m.dir, times: m.times, height: m.height === 'high' ? 210 : m.height === 'low' ? 70 : undefined });
+  if (!v2) {
+    for (const { o, c, mt } of built) {
+      let f = start + c * Math.round(fps * 0.25);
+      for (const m of mt) f = O.applyMotion(o, m.type, opt(m, f));
+      end = Math.max(end, f);
+    }
+  } else end = Math.max(end, planV2(built, ids, start, fps));
   const len = Math.max(end + Math.round(fps * 0.5), start + fps * 2, add ? P.length : 0);
   if (len > 600) { P = fixProject(JSON.parse(before)); undoS.pop(); return 'long'; }
   P.length = len; frame = start;
@@ -1275,7 +1350,7 @@ window.Animator = {
   format: 'animator/v1',
   registerInbetween(name, fn) { plugins[name] = fn; fillEase(); renderTimeline(); draw(); },
   get project() { return clone(P); },
-  poseAt: f => poseAt(P, f), fk: q => fk(P, q), bake: () => bake(), lerpPose, redraw: () => draw()
+  poseAt: f => poseAt(P, f), fk: q => fk(P, q), bake: () => bake(), lerpPose, redraw: () => draw(), goto: f => goto(f)
 };
 
 // ---- boot ----

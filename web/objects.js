@@ -10,7 +10,7 @@
   const KINDS = ['ball', 'box', 'star', 'triangle', 'heart', 'text', 'image', 'sun', 'cloud', 'tree', 'car', 'bird', 'fish'];
   const BGS = ['plain', 'sky', 'grass', 'sunset', 'night', 'sea', 'space', 'city', 'room'];
   const COLORS = { ball: '#ff4f2e', box: '#1f7a8c', star: '#ffc23d', triangle: '#7b5cff', heart: '#e8345a', text: '#17171c', sun: '#ffc23d', cloud: '#ffffff', tree: '#2f9e44', car: '#e03131', bird: '#364fc7', fish: '#ff922b', image: '#ffffff' };
-  const SIZES = { thing: 110, ball: 70, box: 80, star: 90, triangle: 90, heart: 80, text: 64, image: 200, sun: 110, cloud: 150, tree: 170, car: 160, bird: 70, fish: 90 };
+  const SIZES = { bubble: 26, thing: 110, ball: 70, box: 80, star: 90, triangle: 90, heart: 80, text: 64, image: 200, sun: 110, cloud: 150, tree: 170, car: 160, bird: 70, fish: 90 };
 
   const EASE = {
     linear: t => t, smooth: t => t * t * (3 - 2 * t), in: t => t * t, out: t => 1 - (1 - t) * (1 - t), step: () => 0
@@ -99,6 +99,7 @@
     if (o.kind === 'cloud' || o.kind === 'car') return [s / 2, s * 0.32];
     if (o.kind === 'tree') return [s * 0.32, s / 2];
     if (o.kind === 'fish' || o.kind === 'bird') return [s / 2, s * 0.32];
+    if (o.kind === 'bubble') { ctx.save(); ctx.font = `700 ${s}px Manrope, sans-serif`; const w = ctx.measureText(o.text || '').width; ctx.restore(); return [w / 2 + s * 0.6, s * 0.95]; }
     if (o.kind === 'thing' && !o.emoji) { ctx.save(); ctx.font = `800 ${s * 0.22}px Manrope, sans-serif`; const w = ctx.measureText(o.text || '?').width; ctx.restore(); return [Math.max(s * 0.45, w / 2 + s * 0.12), s * 0.32]; }
     return [s / 2, s / 2];
   }
@@ -178,6 +179,14 @@
           ctx.font = `800 ${s * 0.22}px Manrope, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillStyle = shade(c, -0.6) === c ? '#fff' : (parseInt(c.slice(1), 16) > 0x999999 ? LINE : '#fff'); ctx.fillText(o.text || '?', 0, 1);
         }
+        break;
+      }
+      case 'bubble': {         // speech bubble; its tail points down-left to whoever speaks
+        const [hw, hh] = half(o, ctx);
+        ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(-hw, -hh, hw * 2, hh * 2, hh * 0.8);
+        ctx.moveTo(-hw * 0.4, hh - 1); ctx.lineTo(-hw * 0.6, hh + s * 0.8); ctx.lineTo(-hw * 0.1, hh - 1); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff'; ctx.fillRect(-hw * 0.4 + 2, hh - 3, hw * 0.3 - 4, 5);
+        ctx.font = `700 ${s}px Manrope, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = LINE; ctx.fillText(o.text || '', 0, 1);
         break;
       }
       case 'fish': {
@@ -376,6 +385,91 @@
     return f;
   }
 
+  // ---- motions that involve another object (plan v2): chase, follow, flee, go_to, hide, push, throw, meet... ----
+  // pos(f) of the target comes from the app (objects, or the character's body).
+  function retime(o, s, e, ne) {   // stretch the keys this motion made in [s, e] so it ends at ne
+    if (e <= s || ne === e) return e;
+    for (const p in o.tracks) for (const k of o.tracks[p]) if (k.f > s && k.f <= e + 2) k.f = Math.round(s + (k.f - s) * (ne - s) / (e - s));
+    for (const p in o.tracks) { const seen = new Set(); o.tracks[p] = o.tracks[p].filter(k => !seen.has(k.f) && seen.add(k.f)).sort((a, b) => a.f - b.f); }
+    return ne;
+  }
+  function relMotion(o, m, opts) {
+    const fps = opts.fps || 12, sp = SPEED[m.speed] || 1, W = opts.width || 640, ctx = opts.ctx, f0 = Math.round(opts.start || 0);
+    const sec = x => Math.max(1, Math.round(x * fps / sp)), st = stateAt(o, f0), k = (p, f, v, e) => setKey(o, p, Math.round(f), v, e);
+    const tpos = opts.targetPos || (() => null), floorY = FLOOR - half(o, ctx)[1] * Math.abs(st.sy);
+    const face = dx => { if (Math.abs(dx) < 2) return; const want = (dx > 0) === !!o.emoji ? -1 : 1; const cur = valueAt(o, 'sx', f0); if (Math.sign(cur) !== want) { k('sx', f0, cur, 'step'); k('sx', f0 + 1, Math.abs(cur) * want, 'step'); } };
+    const travel = (tx, ty, d, bob) => {   // walk-like travel to a point, with a little bob
+      face(tx - st.x); k('x', f0, st.x, 'linear'); k('y', f0, st.y, 'smooth'); const step = Math.max(2, Math.round(fps * 0.16));
+      for (let i = step, n = 1; i < d; i += step, n++) k('y', f0 + i, st.y + (ty - st.y) * i / d - (bob && n % 2 ? bob : 0), 'smooth');
+      k('x', f0 + d, tx, 'smooth'); k('y', f0 + d, ty, 'smooth'); return f0 + d;
+    };
+    const target = tpos(f0);
+    switch (m.type) {
+      case 'go_to': case 'hide': case 'meet': case 'hug': {
+        let tx = st.x, ty = st.y;
+        const to = m.to || (m.target ? { rel: m.type === 'hide' ? 'behind' : 'next_to', target: m.target } : null);
+        if (to && to.place) ({ x: tx, y: ty } = placeXY(to.place, o, W, ctx, st));
+        else if (target) {
+          const gap = (target.hw || 40) + half(o, ctx)[0] * Math.abs(st.sx) + 4;
+          tx = to && to.rel === 'behind' || to && to.rel === 'in' ? target.x : target.x + (st.x <= target.x ? -gap : gap) * (m.type === 'meet' || m.type === 'hug' ? 0.55 : 1);
+          ty = to && to.rel === 'on' ? target.y - (target.hh || 40) - half(o, ctx)[1] : floorY;
+          if (to && to.rel === 'behind') o.z = -1;
+        }
+        const d = sec(Math.min(3, Math.max(0.8, Math.abs(tx - st.x) / 160)));
+        return travel(tx, ty, d, 6);
+      }
+      case 'chase': case 'follow': {          // keep heading for where the target is now
+        const d = sec(3), step = Math.max(2, Math.round(fps * 0.2)), touch = (target?.hw || 30) + half(o, ctx)[0] * Math.abs(st.sx) * 0.7, lag = m.type === 'follow' ? touch + 60 : touch; let x = st.x, y = st.y;
+        k('x', f0, x, 'linear'); k('y', f0, y, 'linear');
+        for (let i = step; i <= d; i += step) { const tp = tpos(f0 + i) || target; if (!tp) break; const dx = tp.x - x, dist = Math.abs(dx), v = Math.min(dist - lag, (m.type === 'chase' ? 260 : 170) * sp * step / fps); if (v > 0) x += Math.sign(dx) * v; k('x', f0 + i, Math.round(x), 'linear'); k('y', f0 + i, floorY - ((i / step) % 2 ? 8 : 0), 'linear'); }
+        if (target) face(target.x - st.x);
+        return f0 + d;
+      }
+      case 'flee': {
+        const away = target ? Math.sign(st.x - target.x) || 1 : 1, tx = away > 0 ? W + 120 : -120;
+        return travel(tx, floorY, sec(Math.abs(tx - st.x) / 300), 10);
+      }
+      case 'look': case 'turn': {
+        const cur = valueAt(o, 'sx', f0), want = m.type === 'turn' ? -cur : (target ? (((target.x > st.x) === !!o.emoji) ? -Math.abs(cur) : Math.abs(cur)) : cur);
+        k('sx', f0, cur, 'smooth'); k('sx', f0 + sec(0.25), want, 'smooth'); return f0 + sec(0.4);
+      }
+      case 'eat': { const n = 6, d = sec(0.15); for (let i = 0; i <= n; i++) { k('rot', f0 + d * i, st.rot + (i % 2 ? 7 : -3), 'smooth'); k('sy', f0 + d * i, st.sy * (i % 2 ? 0.94 : 1), 'smooth'); } k('rot', f0 + d * (n + 1), st.rot, 'smooth'); return f0 + d * (n + 1); }
+      case 'sleep': {
+        const d = sec(0.6); k('rot', f0, st.rot, 'smooth'); k('rot', f0 + d, st.rot + (st.sx < 0 ? -80 : 80), 'smooth'); k('y', f0, st.y, 'smooth'); k('y', f0 + d, FLOOR - half(o, ctx)[0] * Math.abs(st.sx), 'smooth');
+        if (opts.spawn) { const z = opts.spawn('text', { text: 'Zzz', size: 28, color: '#5c7cfa', x: st.x + 30, y: st.y - 60 }); for (let r = 0; r < 3; r++) { const a = f0 + d + r * sec(1); setKey(z, 'op', a, 0, 'smooth'); setKey(z, 'op', a + sec(0.3), 1, 'smooth'); setKey(z, 'op', a + sec(0.9), 0, 'step'); setKey(z, 'y', a, st.y - 50, 'linear'); setKey(z, 'y', a + sec(0.9), st.y - 110, 'step'); } z.base.op = 0; }
+        return f0 + d + sec(3);
+      }
+      case 'talk': {
+        const d = sec(Math.max(1.5, Math.min(5, String(m.say || '…').length / 10)));
+        if (opts.spawn) { const b = opts.spawn('bubble', { text: m.say || '…', x: st.x + 40, y: st.y - half(o, ctx)[1] - 40 }); b.base.op = 0; setKey(b, 'op', f0, 0, 'smooth'); setKey(b, 'op', f0 + sec(0.2), 1, 'smooth'); setKey(b, 'op', f0 + d, 1, 'smooth'); setKey(b, 'op', f0 + d + sec(0.25), 0, 'smooth'); }
+        for (let i = 0; i < d; i += sec(0.25)) k('sy', f0 + i, st.sy * (i % 2 ? 1.04 : 1), 'smooth');
+        return f0 + d + sec(0.3);
+      }
+      case 'push': {
+        const end = target ? relMotion(o, { type: 'go_to', target: m.target, speed: m.speed }, opts) : f0;
+        const ox = valueAt(o, 'x', end), dir = Math.sign((target?.x ?? st.x + 1) - st.x) || 1;
+        if (opts.target) { const t0 = stateAt(opts.target, end); setKey(opts.target, 'x', end, t0.x, 'out'); setKey(opts.target, 'x', end + sec(0.8), t0.x + dir * 180, 'smooth'); }
+        k('x', end, ox, 'out'); k('x', end + sec(0.8), ox + dir * 180, 'smooth');
+        return end + sec(0.8);
+      }
+      case 'throw': {
+        const d = sec(1); k('rot', f0, st.rot, 'smooth'); k('rot', f0 + sec(0.2), st.rot - 20, 'smooth'); k('rot', f0 + sec(0.35), st.rot + 15, 'smooth'); k('rot', f0 + sec(0.6), st.rot, 'smooth');
+        if (opts.target) { const tg = opts.target, dir = st.sx < 0 ? 1 : (st.x < W / 2 ? 1 : -1), sx0 = st.x + dir * 30, sy0 = st.y - 40, x1 = Math.max(40, Math.min(W - 40, sx0 + dir * W * 0.5)), y1 = FLOOR - half(tg, ctx)[1];
+          delete tg.parent; for (let i = 0; i <= 8; i++) { const t = i / 8, f = f0 + sec(0.3) + Math.round(t * d); setKey(tg, 'x', f, sx0 + (x1 - sx0) * t, 'linear'); setKey(tg, 'y', f, sy0 + (y1 - sy0) * t - Math.sin(t * Math.PI) * 140, 'linear'); setKey(tg, 'rot', f, 540 * t * dir, 'linear'); } }
+        return f0 + sec(0.3) + d;
+      }
+      case 'carry': return f0;   // the app attaches the target to the carrier
+      case 'stop': return f0 + sec(m.duration || 0.6);
+    }
+    return f0;
+  }
+  // where a named place is on the stage
+  function placeXY(place, o, W, ctx, st) {
+    const hh = half(o, ctx)[1] * Math.abs(st?.sy ?? 1), ground = FLOOR - hh;
+    return { left: { x: W * 0.18, y: ground }, right: { x: W * 0.82, y: ground }, center: { x: W / 2, y: ground }, top: { x: W / 2, y: 70 + hh }, bottom: { x: W / 2, y: ground } }[place] || { x: st?.x ?? W / 2, y: ground };
+  }
+  const REL = ['chase', 'follow', 'flee', 'go_to', 'hide', 'sleep', 'talk', 'look', 'eat', 'push', 'throw', 'carry', 'hug', 'meet', 'turn', 'stop'];
+
   // ---- sentence reader (word lists) used until the self-trained text model is loaded ----
   const norm = s => String(s).toLowerCase().replace(/ł/g, 'l').replace(/ß/g, 'ss').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   // word -> meaning, plus a stem table so that other endings (niebo/nieba/niebie, ryba/ryby) still match
@@ -467,5 +561,5 @@
     return out;
   }
 
-  window.AnimObjects = { make, setResolvers, parentMatrix, worldPoint, toLocalDelta, setParent, descendants, ACTS, KINDS, BGS, PROPS, MOTIONS, COLORS, SIZES, FLOOR, valueAt, stateAt, setKey, setProp, keyFrames, keyAll, delKeys, moveKeys, easeAt, setEase, clearKeys, drawObj, hitObj, frameOf, half, drawBackground, applyMotion, readSentence, norm };
+  window.AnimObjects = { make, REL, relMotion, retime, placeXY, setResolvers, parentMatrix, worldPoint, toLocalDelta, setParent, descendants, ACTS, KINDS, BGS, PROPS, MOTIONS, COLORS, SIZES, FLOOR, valueAt, stateAt, setKey, setProp, keyFrames, keyAll, delKeys, moveKeys, easeAt, setEase, clearKeys, drawObj, hitObj, frameOf, half, drawBackground, applyMotion, readSentence, norm };
 })();
