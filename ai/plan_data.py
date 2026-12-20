@@ -356,7 +356,7 @@ class PlanGen:
             else:  # at: placement + maybe a motion
                 if r.random() < 0.3:
                     pl = r.choice(list(PLACES))
-                    w = r.choice(STAND[lang]) + ' ' + r.choice(PLACES[pl][lang])
+                    atp = r.choice(PLACES[pl][lang])
                     plans[cur.id]['at'] = {'place': pl}
                 else:
                     tmpl, case, rel = r.choice(AT[lang])
@@ -365,12 +365,20 @@ class PlanGen:
                         tgt = add(make_ent(lang, r, 'place')); isnew = True
                     if isnew:
                         plans[tgt.id] = tgt.plan()
-                    w = r.choice(STAND[lang]) + ' ' + tmpl.replace('{T}', tgt.say(case))
+                    atp = tmpl.replace('{T}', tgt.say(case))
                     plans[cur.id]['at'] = {'rel': rel, 'target': tgt.id}
                 mot = None
-                if r.random() < 0.5:
-                    w2, mot = self.solo_motion(cur, lang)
-                    w += ' ' + r.choice(V.AND[lang]) + ' ' + w2
+                form = r.random()
+                if form < 0.35:     # "the cat sleeps on the sofa"
+                    w, mot = self.solo_motion(cur, lang)
+                    w = w + ' ' + atp if r.random() < 0.7 else atp + ' ' + w
+                elif form < 0.5:    # "the sun on the left"
+                    w = atp
+                else:
+                    w = r.choice(STAND[lang]) + ' ' + atp
+                    if r.random() < 0.5:
+                        w2, mot = self.solo_motion(cur, lang)
+                        w += ' ' + r.choice(V.AND[lang]) + ' ' + w2
             if mot:
                 w, mot = self.timing(w, mot, lang)
                 if same:
