@@ -127,3 +127,31 @@ python3 train_scene.py 7000          # CPU, about 25 minutes
 python3 export_scene.py ../web/scene-ai-weights.js
 node scene_check.js                  # from the repo root: node ai/scene_check.js
 ```
+
+## Scene planner (own transformer, trained from scratch)
+
+A bigger step up from the word tagger: a small encoder-decoder transformer (~14M parameters)
+that reads the sentence character by character and writes a scene plan (schema v2): objects
+with names, colours, sizes, counts, places (`on the table`, `on the left`), motions with targets
+(`the cat chases the mouse`), destinations, timing (`for 3 seconds`, `after 2 seconds`,
+`at the same time`), speech and camera. No pretrained weights or outside data are used:
+everything is learned from sentences made by `plan_data.py` (PL/EN/FR/DE).
+
+| file | what it does |
+|---|---|
+| `plan_data.py` | generator of (sentence, plan) pairs |
+| `plan_model.py` | the model, the vocabularies, plan <-> token program |
+| `train_plan.py` | training with a checkpoint every 1000 steps; resumes by itself |
+| `plan_tests.json` | hand-written test sentences |
+| `export_plan.py` | writes `web/plan-ai-weights.js` (int8 rows + float scales) |
+| `plan_parity.py` | checks that `web/plan-ai.js` gives the same answer as PyTorch |
+
+```
+python ai/train_plan.py --steps 60000 --batch 256 --ckpt <data dir>/planner.pt   # GPU
+python ai/export_plan.py <data dir>/planner.pt web/plan-ai-weights.js
+python ai/plan_parity.py <data dir>/planner.pt web/plan-ai-weights.js
+```
+
+In the app, `plan-ai.js` replaces `AnimatorSceneAI.parse` with the planner and falls back to the
+tagger when the planner returns no objects. Load order: `scene-ai-weights.js`, `scene-ai.js`,
+`plan-ai-weights.js`, `plan-ai.js`.

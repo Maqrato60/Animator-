@@ -10,6 +10,7 @@ usage: python3 plan_data.py <count> <seed> <out.jsonl>
 """
 import json, random, sys, os
 import scene_vocab as V
+from scene_data import typo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LEX = json.load(open(os.path.join(HERE, 'lexicon.json'), encoding='utf-8'))
@@ -74,6 +75,19 @@ class Ent:
             adj.append(self.size_word)
         if self.color:
             adj.append(self.color_word)
+        if self.count:
+            nw = self.num_word
+            if l == 'pl':
+                w = self.name
+                pl = w[:-1] + 'y' if w.endswith('a') else (w[:-1] + 'a' if w.endswith('o') else w + r.choice(['y', 'i', 'ow']))
+                return ' '.join([nw] + adj + [pl])
+            if l == 'en':
+                return ' '.join([nw] + adj + [self.name + 's'])
+            if l == 'fr':
+                return ' '.join([nw, self.name + 's'] + adj)
+            return ' '.join([nw] + adj + [self.name.capitalize() + r.choice(['e', 'en', ''])])
+        if self.kind == 'text':
+            return self.text_word + ' "' + self.text + '"'
         if l == 'pl':
             n = pl_case(self.name, case, self.animate, r)
             return ' '.join(adj + [n])
@@ -91,6 +105,8 @@ class Ent:
         o = {'id': self.id, 'kind': self.kind}
         if self.kind == 'thing':
             o['name'] = self.name
+        if self.kind == 'text':
+            o['text'] = self.text
         if self.color:
             o['color'] = V.COLORS[self.color][0]
         if self.size:
@@ -138,6 +154,13 @@ def make_ent(lang, rng, want=None):
         kind = 'thing'
     g = pl_gender(name) if lang == 'pl' else rng.choice(['m', 'f', 'n'] if lang == 'de' else ['m', 'f'])
     e = Ent(lang, name, kind, g, want == 'animate' or kind in ('character', 'bird', 'fish'), rng)
+    if want is None and rng.random() < 0.06:
+        e.kind = 'text'; e.name = None
+        e.text = rng.choice(SPEECH + ['Koniec', 'The End', 'Animator', 'Wesołych Świąt', 'Happy Birthday', 'Sto lat', 'GO', 'Level 1', 'Mietek', 'Ahoj'])
+        e.text_word = rng.choice(V.OBJECTS['text'][lang])
+        return e
+    if want != 'place' and rng.random() < 0.08:
+        n = rng.randint(2, 6); e.count = n; e.num_word = str(n) if rng.random() < 0.5 else rng.choice(V.NUMBERS[n][lang])
     if rng.random() < 0.2:
         c = rng.choice(list(V.COLORS)); e.color = c
         e.color_word = adj_word(V.COLORS[c][1][lang], lang, g, rng)
@@ -207,6 +230,9 @@ SOLO = {  # new solo motions
 TALK = {'pl': ['mówi', 'woła', 'krzyczy', 'pyta'], 'en': ['says', 'shouts', 'asks'], 'fr': ['dit', 'crie'], 'de': ['sagt', 'ruft']}
 SPEECH = ['Cześć!', 'Hello!', 'Hej!', 'Gdzie jesteś?', 'Mam cię!', 'Ups!', 'Dobranoc', 'Bonjour!', 'Hallo!', 'Pomocy!', 'Jestem głodny', 'Wow!', 'Nie!', 'Tak!', 'Let\'s go!', 'Hura!', 'Muu', 'Hau hau', 'Miau']
 THEN = V.THEN
+PRON = {'pl': ['on', 'ona', 'ono', 'to', 'potem on'], 'en': ['it', 'he', 'she', 'they'], 'fr': ['il', 'elle'], 'de': ['er', 'sie', 'es']}
+INTRO = {'pl': ['chcę animację, w której', 'zrób animację gdzie', 'animacja:', 'scena:', 'niech', 'proszę,', 'zrób tak że'], 'en': ['make an animation where', 'animate', 'scene:', 'please', 'i need a clip where'],
+         'fr': ['fais une animation où', 'anime'], 'de': ['mach eine Animation, wo', 'animiere', 'bitte']}
 SAME_TIME = {'pl': ['w tym samym czasie', 'jednocześnie', 'a w tym czasie', 'równocześnie'], 'en': ['at the same time', 'meanwhile', 'while'], 'fr': ['en même temps', 'pendant ce temps'], 'de': ['gleichzeitig', 'währenddessen']}
 NUMW = {n: V.NUMBERS[n] for n in V.NUMBERS}
 SEC = {'pl': (['przez {n} sekundy', 'przez {n} sekund', 'przez {n} s'], ['po {n} sekundach', 'po {n} s', 'za {n} sekundy']),
@@ -245,6 +271,8 @@ class PlanGen:
             d = r.choice(list(V.DIRS)); words += ' ' + r.choice(V.DIRS[d][lang]).replace('*', ''); mot['dir'] = d
         if r.random() < 0.2:
             s = r.choice(list(V.SPEEDS)); words += ' ' + r.choice(V.SPEEDS[s][lang]).replace('*', ''); mot['speed'] = s
+        if m in ('jump', 'bounce') and r.random() < 0.2:
+            h = r.choice(list(V.HEIGHTS)); words += ' ' + r.choice(V.HEIGHTS[h][lang]).replace('*', ''); mot['height'] = h
         if r.random() < 0.1:
             n = r.randint(2, 5); words += f' {self.num(n, lang)} {r.choice(V.TIMES_WORD[lang])}'; mot['times'] = n
         return words, mot
@@ -291,6 +319,8 @@ class PlanGen:
             subj = cur.say('nom') if (ci == 0 or lead in SAME_TIME[lang] or r.random() < 0.3 or kind == 'newactor') else ''
             if ci > 0 and not subj and parts and cur is not actor:
                 subj = cur.say('nom')
+            if ci > 0 and subj and kind != 'newactor' and lead not in SAME_TIME[lang] and r.random() < 0.3:
+                subj = r.choice(PRON[lang])
             if kind == 'solo':
                 w, mot = self.solo_motion(cur, lang)
             elif kind == 'rel':
@@ -362,13 +392,29 @@ class PlanGen:
             camera.append(cam)
         prefix = r.choice(V.PREFIX[lang])
         text = (prefix + ' ' if prefix and r.random() < 0.5 else '') + ', '.join(parts) if r.random() < 0.4 else (prefix + ' ' if prefix and r.random() < 0.5 else '') + ' '.join(parts)
+        if r.random() < 0.08:
+            text = r.choice(INTRO[lang]) + ' ' + text
+        if r.random() < 0.15:
+            text = text.replace(', ', '. ').replace(' ' + r.choice(THEN[lang]) + ' ', '. ')
+        if r.random() < 0.25:
+            ws = text.split(' ')
+            ws = [typo(w, r) if '"' not in w and r.random() < 0.08 else w for w in ws]
+            text = ' '.join(ws)
         if r.random() < 0.5:
             text = text[0].upper() + text[1:]
         if r.random() < 0.3:
             text += r.choice(['.', '!', ''])
-        if lang == 'pl' and r.random() < 0.35:
+        stripped = lang == 'pl' and r.random() < 0.35
+        if stripped:
             text = strip_pl(text)
         plan = {'background': plan_bg, 'objects': [plans[e.id] for e in ents if e.id in plans]}
+        if stripped:
+            for o in plan['objects']:
+                if 'text' in o:
+                    o['text'] = strip_pl(o['text'])
+                for m in o['motions']:
+                    if 'say' in m:
+                        m['say'] = strip_pl(m['say'])
         if camera:
             plan['camera'] = camera
         return text, plan

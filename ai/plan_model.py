@@ -174,7 +174,7 @@ def enc_prog(p, L):
 
 
 # ---------- model ----------
-CFG = dict(d=320, heads=8, enc_layers=6, dec_layers=4, ff=1280, max_in=200, max_out=200, drop=0.1)
+CFG = dict(d=320, heads=8, enc_layers=6, dec_layers=4, ff=1280, max_in=256, max_out=160, drop=0.1)
 
 
 class MHA(nn.Module):

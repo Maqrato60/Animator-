@@ -1,0 +1,701 @@
+[
+ {
+  "text": "krowa idzie",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "krowa",
+     "motions": [
+      {
+       "type": "walk"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "kot goni mysz",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "motions": [
+      {
+       "type": "chase",
+       "target": "o2"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "mysz",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "Kot goni mysz, a mysz ucieka przed kotem",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "motions": [
+      {
+       "type": "chase",
+       "target": "o2"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "mysz",
+     "motions": [
+      {
+       "type": "flee",
+       "target": "o1",
+       "with": true
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "pies skacze na stół",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "pies",
+     "motions": [
+      {
+       "type": "jump",
+       "to": {
+        "rel": "on",
+        "target": "o2"
+       }
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "stol",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "piłka toczy się pod łóżko",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "ball",
+     "motions": [
+      {
+       "type": "roll",
+       "to": {
+        "rel": "under",
+        "target": "o2"
+       }
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "lozko",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "ludzik macha przez 3 sekundy",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "character",
+     "motions": [
+      {
+       "type": "wave",
+       "duration": 3
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "smok lata wokół zamku",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "smok",
+     "motions": [
+      {
+       "type": "orbit",
+       "target": "o2"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "zamek",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "czerwona piłka odbija się 3 razy w kosmosie",
+  "plan": {
+   "background": {
+    "kind": "space"
+   },
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "ball",
+     "color": "#e63946",
+     "motions": [
+      {
+       "type": "bounce",
+       "times": 3
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "the dog chases the cat",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "dog",
+     "motions": [
+      {
+       "type": "chase",
+       "target": "o2"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "cat",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "a cow sits on the house",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "cow",
+     "motions": [
+      {
+       "type": "go_to",
+       "to": {
+        "rel": "on",
+        "target": "o2"
+       }
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "house",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "the bird flies to the tree",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "bird",
+     "motions": [
+      {
+       "type": "fly",
+       "to": {
+        "rel": "next_to",
+        "target": "o2"
+       }
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "tree",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "le chat poursuit la souris",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "chat",
+     "motions": [
+      {
+       "type": "chase",
+       "target": "o2"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "souris",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "der Hund jagt die Katze",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "hund",
+     "motions": [
+      {
+       "type": "chase",
+       "target": "o2"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "katze",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "robot mówi \"Cześć!\"",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "robot",
+     "motions": [
+      {
+       "type": "talk",
+       "say": "Cześć!"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "kot śpi na kanapie",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "at": {
+      "rel": "on",
+      "target": "o2"
+     },
+     "motions": [
+      {
+       "type": "sleep"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "kanapa",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "mysz chowa się za drzewem",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "mysz",
+     "motions": [
+      {
+       "type": "hide",
+       "target": "o2"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "tree",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "pies je kość",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "pies",
+     "motions": [
+      {
+       "type": "eat",
+       "target": "o2"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "kosc",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "ludzik niesie skrzynię",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "character",
+     "motions": [
+      {
+       "type": "carry",
+       "target": "o2"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "skrzynia",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "po 2 sekundach gwiazda się kręci",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "star",
+     "motions": [
+      {
+       "type": "spin",
+       "delay": 2
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "słońce po lewej, chmura po prawej",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "sun",
+     "at": {
+      "place": "left"
+     },
+     "motions": []
+    },
+    {
+     "id": "o2",
+     "kind": "cloud",
+     "at": {
+      "place": "right"
+     },
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "kamera przybliża się do kota",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "motions": []
+    }
+   ],
+   "camera": [
+    {
+     "type": "zoom_in",
+     "target": "o1"
+    }
+   ]
+  }
+ },
+ {
+  "text": "the ball bounces and then rolls left",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "ball",
+     "motions": [
+      {
+       "type": "bounce"
+      },
+      {
+       "type": "roll",
+       "dir": "left"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "a fish swims in the sea",
+  "plan": {
+   "background": {
+    "kind": "sea"
+   },
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "fish",
+     "motions": [
+      {
+       "type": "float"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "koń biegnie szybko w nocy",
+  "plan": {
+   "background": {
+    "kind": "night"
+   },
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kon",
+     "motions": [
+      {
+       "type": "run",
+       "speed": "fast"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "zombie idzie za ludzikiem",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "zombie",
+     "motions": [
+      {
+       "type": "follow",
+       "target": "o2"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "character",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "kot spada ze stołu",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "at": {
+      "rel": "on",
+      "target": "o2"
+     },
+     "motions": [
+      {
+       "type": "fall"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "stol",
+     "motions": []
+    }
+   ]
+  }
+ },
+ {
+  "text": "die Ente schwimmt und dann fliegt sie weg",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "ente",
+     "motions": [
+      {
+       "type": "float"
+      },
+      {
+       "type": "fly"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "trzy gwiazdy migają",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "star",
+     "count": 3,
+     "motions": [
+      {
+       "type": "pulse"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "napis \"Koniec\" rośnie",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "text",
+     "text": "Koniec",
+     "motions": [
+      {
+       "type": "grow"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "the ghost hides behind the house",
+  "plan": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "ghost",
+     "motions": [
+      {
+       "type": "hide",
+       "target": "o2"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "house",
+     "motions": []
+    }
+   ]
+  }
+ }
+]
