@@ -36,11 +36,20 @@ class Stream(IterableDataset):
     def __iter__(self):
         w = torch.utils.data.get_worker_info()
         g = EditGen(self.seed * 1000 + (w.id if w else 0) + int(time.time()) % 100000)
-        while True:
-            t, prog = g.example()
-            if len(prog) > LOUT - 2:
-                continue
-            yield torch.tensor(M.enc_text(t, LIN)), torch.tensor(M.enc_prog(prog, LOUT))
+        rnd = random.Random(self.seed + (w.id if w else 0))
+        B = args.batch
+        while True:   # pools of similar length, so little padding is computed (see the cut in main)
+            pool = []
+            while len(pool) < B * 16:
+                t, prog = g.example()
+                if len(prog) <= LOUT - 2:
+                    pool.append((t, prog))
+            pool.sort(key=lambda x: len(x[0]) + 3 * len(x[1]))
+            chunks = [pool[i:i + B] for i in range(0, len(pool), B)]
+            rnd.shuffle(chunks)
+            for ch in chunks:
+                for t, prog in ch:
+                    yield torch.tensor(M.enc_text(t, LIN)), torch.tensor(M.enc_prog(prog, LOUT))
 
 
 def expand(s):
@@ -120,6 +129,9 @@ def main():
     for src, tgt in dl:
         if step >= args.steps or stop['now']:
             break
+        # cut the padding: most sentences are far shorter than the maximum
+        ls = int((src != 0).sum(1).max()); lt = int((tgt != 0).sum(1).max())
+        src, tgt = src[:, :ls], tgt[:, :lt]
         src, tgt = src.to(dev, non_blocking=True), tgt.to(dev, non_blocking=True)
         lr = args.lr * min(1, (step + 1) / warm) * (0.5 * (1 + math.cos(math.pi * min(1, step / args.steps))) * 0.95 + 0.05)
         for gp in opt.param_groups:
