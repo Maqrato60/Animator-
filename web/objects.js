@@ -6,7 +6,8 @@
   'use strict';
   const TAU = Math.PI * 2;
   const FLOOR = 376;                                   // the ground line the character stands on
-  const PROPS = ['x', 'y', 'rot', 'sx', 'sy', 'op'];
+  const PROPS = ['x', 'y', 'rot', 'sx', 'sy', 'op'], PROPS3 = ['x', 'y', 'z', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz', 'op'];
+  const propsOf = o => o.d3 ? PROPS3 : PROPS;
   const KINDS = ['ball', 'box', 'star', 'triangle', 'heart', 'text', 'image', 'sun', 'cloud', 'tree', 'car', 'bird', 'fish'];
   const BGS = ['plain', 'sky', 'grass', 'sunset', 'night', 'sea', 'space', 'city', 'room'];
   const COLORS = { ball: '#ff4f2e', box: '#1f7a8c', star: '#ffc23d', triangle: '#7b5cff', heart: '#e8345a', text: '#17171c', sun: '#ffc23d', cloud: '#ffffff', tree: '#2f9e44', car: '#e03131', bird: '#364fc7', fish: '#ff922b', image: '#ffffff' };
@@ -38,7 +39,7 @@
     const t = (f - a.f) / (b.f - a.f);
     return a.v + (b.v - a.v) * (EASE[a.e] || EASE.smooth)(t);
   }
-  function stateAt(o, f) { const s = {}; for (const p of PROPS) s[p] = valueAt(o, p, f); Object.defineProperty(s, 'f', { value: f }); return s; }
+  function stateAt(o, f) { const s = {}; for (const p of propsOf(o)) s[p] = valueAt(o, p, f); Object.defineProperty(s, 'f', { value: f }); return s; }
   // Parenting: an object can ride on another object or on a bone of the character.
   // The app sets the resolver that knows the character's bones (bone:<id>).
   let boneResolver = () => null, allObjects = () => [];
@@ -76,12 +77,12 @@
   function setProp(o, p, f, v, forceKey) {
     if (forceKey || track(o, p).length) setKey(o, p, f, v); else o.base[p] = v;
   }
-  function keyFrames(o) { const s = new Set(); for (const p of PROPS) for (const k of track(o, p)) s.add(k.f); return [...s].sort((a, b) => a - b); }
-  function keyAll(o, f) { const s = stateAt(o, f); for (const p of PROPS) setKey(o, p, f, s[p]); }
-  function delKeys(o, f) { for (const p of PROPS) if (o.tracks[p]) { o.tracks[p] = o.tracks[p].filter(k => k.f !== f); if (!o.tracks[p].length) { o.base[p] = valueAt(o, p, f); delete o.tracks[p]; } } }
-  function moveKeys(o, f, d) { for (const p of PROPS) for (const k of track(o, p)) if (k.f === f) k.f += d; for (const p of PROPS) track(o, p).sort((a, b) => a.f - b.f); }
-  function easeAt(o, f) { let e = null; for (const p of PROPS) for (const k of track(o, p)) if (k.f <= f && (!e || k.f >= e.f)) e = k; return e; }
-  function setEase(o, f, ease) { const at = easeAt(o, f); if (!at) return; for (const p of PROPS) for (const k of track(o, p)) if (k.f === at.f) k.e = ease; }
+  function keyFrames(o) { const s = new Set(); for (const p of propsOf(o)) for (const k of track(o, p)) s.add(k.f); return [...s].sort((a, b) => a - b); }
+  function keyAll(o, f) { const s = stateAt(o, f); for (const p of propsOf(o)) setKey(o, p, f, s[p]); }
+  function delKeys(o, f) { for (const p of propsOf(o)) if (o.tracks[p]) { o.tracks[p] = o.tracks[p].filter(k => k.f !== f); if (!o.tracks[p].length) { o.base[p] = valueAt(o, p, f); delete o.tracks[p]; } } }
+  function moveKeys(o, f, d) { for (const p of propsOf(o)) for (const k of track(o, p)) if (k.f === f) k.f += d; for (const p of propsOf(o)) track(o, p).sort((a, b) => a.f - b.f); }
+  function easeAt(o, f) { let e = null; for (const p of propsOf(o)) for (const k of track(o, p)) if (k.f <= f && (!e || k.f >= e.f)) e = k; return e; }
+  function setEase(o, f, ease) { const at = easeAt(o, f); if (!at) return; for (const p of propsOf(o)) for (const k of track(o, p)) if (k.f === at.f) k.e = ease; }
   function clearKeys(o) { o.tracks = {}; }
 
   // ---- drawing ----
@@ -571,5 +572,5 @@
     return out;
   }
 
-  window.AnimObjects = { make, REL, relMotion, retime, placeXY, setResolvers, parentMatrix, worldPoint, toLocalDelta, setParent, descendants, ACTS, KINDS, BGS, PROPS, MOTIONS, COLORS, SIZES, FLOOR, valueAt, stateAt, setKey, setProp, keyFrames, keyAll, delKeys, moveKeys, easeAt, setEase, clearKeys, drawObj, hitObj, frameOf, half, drawBackground, applyMotion, readSentence, norm };
+  window.AnimObjects = { make, PROPS3, propsOf, REL, relMotion, retime, placeXY, setResolvers, parentMatrix, worldPoint, toLocalDelta, setParent, descendants, ACTS, KINDS, BGS, PROPS, MOTIONS, COLORS, SIZES, FLOOR, valueAt, stateAt, setKey, setProp, keyFrames, keyAll, delKeys, moveKeys, easeAt, setEase, clearKeys, drawObj, hitObj, frameOf, half, drawBackground, applyMotion, readSentence, norm };
 })();

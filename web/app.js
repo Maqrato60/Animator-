@@ -172,7 +172,8 @@ function drawFigure(ctx, p, pose, tint) {
 }
 
 function drawScene(ctx, p, pose, opts = {}) {
-  const O = window.AnimObjects, f = opts.frame ?? frame, objs = p.objects || [];
+  const O = window.AnimObjects, f = opts.frame ?? frame, objs = (p.objects || []).filter(o => !o.d3);
+  if (p.space === '3d' && v3) { const m = ctx.getTransform(); ctx.drawImage(v3.renderTo(f, Math.round(p.width * m.a), Math.round(p.height * m.d)), 0, 0, p.width, p.height); return {}; }
   O.drawBackground(ctx, p);
   for (const o of objs) if (o.z < 0) O.drawObj(ctx, o, O.stateAt(o, f));
   let Wf = {};
@@ -187,8 +188,12 @@ function drawScene(ctx, p, pose, opts = {}) {
 // ---- state ----
 let P, frame = 0, sel = 'hips', selObj = null, playing = false, onion = true, ik = false, clip = null;
 const OB = () => window.AnimObjects;
+let v3 = null;
+const is3 = () => !!P && P.space === '3d';
+const vis = () => P.objects.filter(o => !!o.d3 === is3());
+const objs2 = () => P.objects.filter(o => !o.d3);
 const curObj = () => selObj && (P.objects || []).find(o => o.id === selObj);
-function fixProject(p) { p.objects = p.objects || []; p.bgKind = p.bgKind || 'plain'; p.charHidden = !!p.charHidden; p.charGone = !!p.charGone; if (p.charGone) p.charHidden = true; return p; }
+function fixProject(p) { p.objects = p.objects || []; p.space = p.space === '3d' ? '3d' : '2d'; p.bgKind = p.bgKind || 'plain'; p.charHidden = !!p.charHidden; p.charGone = !!p.charGone; if (p.charGone) p.charHidden = true; return p; }
 const undoS = [], redoS = [];
 const cv = $('cv'), ctx = cv.getContext('2d');
 let scale = 1;
@@ -196,7 +201,7 @@ let scale = 1;
 function keyAt(f) { return P.keys.find(k => k.frame === f); }
 function sortKeys() { P.keys.sort((a, b) => a.frame - b.frame); }
 function snapshot() { undoS.push(JSON.stringify(P)); if (undoS.length > 80) undoS.shift(); redoS.length = 0; }
-function restore(from, to) { if (!from.length) return; to.push(JSON.stringify(P)); P = fixProject(JSON.parse(from.pop())); if (selObj && !curObj()) selObj = null; changed(true); }
+function restore(from, to) { if (!from.length) return; to.push(JSON.stringify(P)); P = fixProject(JSON.parse(from.pop())); if (selObj && !curObj()) selObj = null; syncSpace(); changed(true); }
 function setPoseAt(f, pose) {
   const k = keyAt(f);
   if (k) k.pose = pose;
@@ -214,6 +219,7 @@ function changed(all) {
 
 // ---- canvas sizing & render ----
 function fit() {
+  if (is3()) { v3?.resize(); return; }
   const b = viewBase(), dpr = window.devicePixelRatio || 1;
   const w = Math.round(b.r.width * dpr), h = Math.round(b.r.height * dpr);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
@@ -234,6 +240,7 @@ function onionPoses() {
 
 let W = {};
 function draw() {
+  if (is3()) { v3?.render(); return; }
   const d = view.dpr, k = view.k;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.setTransform(d * k, 0, 0, d * k, d * view.ox, d * view.oy);
@@ -245,7 +252,7 @@ function draw() {
   ctx.restore();
   // whatever sits outside the camera stays visible, faded, so it can still be edited (like Blender)
   ctx.save(); ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 2e5); ctx.rect(0, 0, P.width, P.height); ctx.clip('evenodd'); ctx.globalAlpha = 0.35;
-  for (const o of P.objects) OB().drawObj(ctx, o, OB().stateAt(o, frame));
+  for (const o of objs2()) OB().drawObj(ctx, o, OB().stateAt(o, frame));
   if (!P.charHidden) drawFigure(ctx, P, pose);
   ctx.restore();
   ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = 1 / k; ctx.strokeRect(0, 0, P.width, P.height);
@@ -290,7 +297,7 @@ function draw() {
   ctx.save(); ctx.setTransform(d, 0, 0, d, 0, 0); ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
   ctx.fillStyle = kf ? '#ffbe33' : '#e6e6e6'; ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 3;
   ctx.fillText(label, 10, ($('vpHdr')?.offsetHeight || 0) + 20);
-  if (!P.objects.length && P.charGone && !sketch) { ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = '600 14px "Segoe UI", system-ui, sans-serif'; ctx.shadowBlur = 0; ctx.fillStyle = '#6b6a72'; ctx.fillText(t('emptyHint'), view.ox + P.width * k / 2, view.oy + P.height * k / 2); }
+  if (!objs2().length && P.charGone && !sketch) { ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = '600 14px "Segoe UI", system-ui, sans-serif'; ctx.shadowBlur = 0; ctx.fillStyle = '#6b6a72'; ctx.fillText(t('emptyHint'), view.ox + P.width * k / 2, view.oy + P.height * k / 2); }
   ctx.restore();
 }
 
@@ -311,7 +318,7 @@ function hit(pt) {
 }
 let drag = null;
 function hitObjects(pt, front) {
-  const objs = (P.objects || []).filter(o => front ? o.z >= 0 : o.z < 0);
+  const objs = objs2().filter(o => front ? o.z >= 0 : o.z < 0);
   for (let i = objs.length - 1; i >= 0; i--) if (OB().hitObj(ctx, objs[i], OB().stateAt(objs[i], frame), pt.x, pt.y, 6 * pt.k)) return objs[i];
   return null;
 }
@@ -490,8 +497,8 @@ const css = v => { const now = performance.now(); if (now - cssT > 1000) { for (
 function dsRows() {
   const rows = [{ id: '*', name: t('dsSummary'), frames: [] }];
   const all = new Set();
-  if (!P.charGone && (!P.charHidden || P.keys.length > 1)) { const fr = P.keys.map(k => k.frame); fr.forEach(f => all.add(f)); rows.push({ id: '', name: t('character'), frames: fr, color: '#1f7a8c' }); }
-  for (const o of [...P.objects].reverse()) { const fr = OB().keyFrames(o); fr.forEach(f => all.add(f)); rows.push({ id: o.id, name: objName(o), frames: fr, color: o.color }); }
+  if (!is3() && !P.charGone && (!P.charHidden || P.keys.length > 1)) { const fr = P.keys.map(k => k.frame); fr.forEach(f => all.add(f)); rows.push({ id: '', name: t('character'), frames: fr, color: '#1f7a8c' }); }
+  for (const o of [...vis()].reverse()) { const fr = OB().keyFrames(o); fr.forEach(f => all.add(f)); rows.push({ id: o.id, name: objName(o), frames: fr, color: o.color }); }
   rows[0].frames = [...all].sort((a, b) => a - b);
   return rows;
 }
@@ -564,7 +571,7 @@ function drawRowNames(c, NW, h) {
   });
 }
 // Graph Editor: each property of the selected object as a curve (each scaled to fit, like Blender's Normalize)
-const GPROPS = [['x', '#e03131'], ['y', '#2f9e44'], ['rot', '#1c7ed6'], ['sx', '#f08c00'], ['sy', '#ae3ec9'], ['op', '#868e96']];
+const GPROPS = [['x', '#e03131'], ['y', '#2f9e44'], ['z', '#1c7ed6'], ['rot', '#1c7ed6'], ['rx', '#ff6b6b'], ['ry', '#8ce99a'], ['rz', '#74c0fc'], ['sx', '#f08c00'], ['sy', '#ae3ec9'], ['sz', '#e599f7'], ['op', '#868e96']];
 function graphTracks() {
   const o = curObj(); if (!o) return [];
   return GPROPS.filter(([p]) => (o.tracks[p] || []).length).map(([p, col]) => {
@@ -709,6 +716,15 @@ function bkeys(e) {
     e.preventDefault(); return true;
   }
   if (m) return false;
+  if (is3()) {
+    const mode = { g: 'move', r: 'rotate', s: 'scale' }[k];
+    if (mode && !e.altKey) { setTool(mode); return true; }
+    const vw = { '1': 'front', '3': 'right', '7': 'top', '0': 'camera' }[e.key] || { Numpad1: 'front', Numpad3: 'right', Numpad7: 'top', Numpad0: 'camera' }[e.code];
+    if (vw) { v3?.setView(vw); $('vCam').setAttribute('aria-pressed', !!v3?.camView); return true; }
+    if (k === 'home') { v3?.setView('home'); return true; }
+    if (k === 'd' && e.shiftKey) { $('objDup').click(); return true; }
+    if (k === 'p') return true;
+  }
   if (k === 'g' && !e.altKey) { startModal('move'); return true; }
   if (k === 'r' && !e.altKey) { startModal('rot'); return true; }
   if (k === 's' && !e.altKey) { startModal('scale'); return true; }
@@ -780,7 +796,7 @@ $('next').onclick = () => goto(frame + 1);
 
 // ---- key tools ----
 $('addKey').onclick = () => {
-  const o = curObj();
+  const o = curObj(); if (!o && is3()) return;
   if (o) { if (OB().keyFrames(o).includes(frame)) return; snapshot(); OB().keyAll(o, frame); changed(); return; }
   if (keyAt(frame)) return; snapshot(); setPoseAt(frame, poseAt(P, frame)); changed();
 };
@@ -906,7 +922,7 @@ $('shBody').addEventListener('click', e => {
      copy: copyProject, sample: () => load(sampleProject()), new: () => load(blankProject()) })[b.dataset.a]();
 });
 
-function load(p) { snapshot(); P = fixProject(p); frame = 0; sel = 'hips'; selObj = null; changed(true); closeSheet(); }
+function load(p) { snapshot(); P = fixProject(p); frame = 0; sel = 'hips'; selObj = null; syncSpace(); changed(true); closeSheet(); }
 function msg(t) { $('msg').textContent = t; }
 function progress(v) { $('prog').style.display = v == null ? 'none' : 'block'; $('prog').firstChild.style.width = (v * 100 || 0) + '%'; }
 
@@ -1035,11 +1051,12 @@ const EYE_OFF = '<svg class="i" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1
 const objName = o => o.name && o.name !== o.kind ? o.name : (o.kind === 'text' ? (o.text || t('kind.text')) : t('kind.' + o.kind));
 function renderLayers() {
   const el = $('layers'); if (!el) return;
-  const rows = [...P.objects].reverse().map(o => `<div class="lay${o.id === selObj ? ' on' : ''}${o.hidden ? ' off' : ''}" role="option" aria-selected="${o.id === selObj}" data-id="${o.id}">${o.kind === 'thing' && o.emoji ? `<i class="sw emo1">${esc(o.emoji)}</i>` : `<i class="sw" style="background:${esc(o.color)}"></i>`}<span>${esc(objName(o))}</span><button data-eye="${o.id}" aria-label="${t('hide')}">${o.hidden ? EYE_OFF : EYE}</button></div>`);
+  const L = vis();
+  const rows = [...L].reverse().map(o => `<div class="lay${o.id === selObj ? ' on' : ''}${o.hidden ? ' off' : ''}" role="option" aria-selected="${o.id === selObj}" data-id="${o.id}">${o.kind === 'thing' && o.emoji ? `<i class="sw emo1">${esc(o.emoji)}</i>` : `<i class="sw" style="background:${esc(o.color)}"></i>`}<span>${esc(objName(o))}</span><button data-eye="${o.id}" aria-label="${t('hide')}">${o.hidden ? EYE_OFF : EYE}</button></div>`);
   const ch = `<div class="lay${!selObj ? ' on' : ''}${P.charHidden ? ' off' : ''}" role="option" aria-selected="${!selObj}" data-id=""><i class="sw" style="background:#1f7a8c"></i><span>${t('character')}</span><button data-eye="" aria-label="${t('hide')}">${P.charHidden ? EYE_OFF : EYE}</button></div>`;
   // the character sits between the objects behind it and those in front
-  const front = rows.filter((_, i) => P.objects[P.objects.length - 1 - i].z >= 0), back = rows.filter((_, i) => P.objects[P.objects.length - 1 - i].z < 0);
-  el.innerHTML = front.join('') + (P.charGone ? '' : ch) + back.join('');
+  const front = rows.filter((_, i) => is3() || L[L.length - 1 - i].z >= 0), back = rows.filter((_, i) => !is3() && L[L.length - 1 - i].z < 0);
+  el.innerHTML = front.join('') + (P.charGone || is3() ? '' : ch) + back.join('');
   const o = curObj(), i = o ? P.objects.indexOf(o) : -1;
   $('objUp').disabled = !o || i === P.objects.length - 1; $('objDown').disabled = !o || i === 0; $('objDel').disabled = !o; $('objDup').disabled = !o;
 }
@@ -1061,7 +1078,7 @@ function addObject(kind, extra = {}) {
 }
 $('addObj').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.left - 200, r.bottom + 2, addItems()); };
 $('objDel').onclick = () => { const o = curObj(); if (!o) return; snapshot(); P.objects = P.objects.filter(x => x !== o); selObj = null; changed(); };
-$('objDup').onclick = () => { const o = curObj(); if (!o) return; snapshot(); const c = clone(o); c.id = OB().make(o.kind).id; c.base.x += 30; c.base.y += 20; for (const p of ['x', 'y']) for (const k of c.tracks[p] || []) k.v += p === 'x' ? 30 : 20; P.objects.splice(P.objects.indexOf(o) + 1, 0, c); selObj = c.id; changed(); };
+$('objDup').onclick = () => { const o = curObj(); if (!o) return; snapshot(); const c = clone(o); c.id = OB().make(o.kind).id; const dx = o.d3 ? 1.5 : 30, dy = o.d3 ? 0 : 20; c.base.x += dx; c.base.y += dy; for (const p of ['x', 'y']) for (const k of c.tracks[p] || []) k.v += p === 'x' ? dx : dy; P.objects.splice(P.objects.indexOf(o) + 1, 0, c); selObj = c.id; changed(); };
 const reorder = d => { const o = curObj(); if (!o) return; const i = P.objects.indexOf(o), j = i + d; if (j < 0 || j >= P.objects.length) return; snapshot(); [P.objects[i], P.objects[j]] = [P.objects[j], P.objects[i]]; changed(); };
 $('objUp').onclick = () => reorder(1); $('objDown').onclick = () => reorder(-1);
 
@@ -1086,9 +1103,9 @@ const toUI = (p, v) => p === 'sx' || p === 'sy' || p === 'op' ? Math.round(v * 1
 const fromUI = (p, v) => p === 'sx' || p === 'sy' || p === 'op' ? v / 100 : v;
 function syncObjPanel() {
   const o = curObj();
-  $('objPanel').hidden = !o; $('charPanel').hidden = !!o || P.charGone; $('inbPanel').hidden = !!o || P.charGone;
+  $('objPanel').hidden = !o; $('charPanel').hidden = !!o || P.charGone || is3(); $('inbPanel').hidden = !!o || P.charGone || is3();
   let en = $('emptyNote'); if (!en) { en = document.createElement('p'); en.id = 'emptyNote'; en.className = 'note'; en.style.padding = '8px'; $('paneObj').prepend(en); }
-  en.hidden = !!o || !P.charGone; en.textContent = t('emptyHint');
+  en.hidden = !!o || (!P.charGone && !is3()); en.textContent = is3() ? t('hint3d') : t('emptyHint');
   if (!o) return;
   const st = OB().stateAt(o, frame);
   for (const p in PROP_IN) { const el = $(PROP_IN[p]); if (document.activeElement !== el) el.value = toUI(p, st[p]); }
@@ -1102,7 +1119,8 @@ function syncObjPanel() {
   $('oFront').setAttribute('aria-pressed', o.z >= 0); $('oFront').textContent = o.z >= 0 ? t('front') : t('behind');
   $('oTextRow').hidden = o.kind !== 'text' && o.kind !== 'thing'; if ((o.kind === 'text' || o.kind === 'thing') && document.activeElement !== $('oText')) $('oText').value = o.text || '';
   $('oImgRow').hidden = o.kind !== 'image';
-  const bad = OB().descendants(o), opts = [['', t('parentNone')], ...PARENT_BONES.map(b => ['bone:' + b, t('character') + ': ' + t('att.' + b)]), ...P.objects.filter(x => !bad.has(x.id)).map(x => [x.id, objName(x)])];
+  const bad = OB().descendants(o), opts = [['', t('parentNone')], ...PARENT_BONES.map(b => ['bone:' + b, t('character') + ': ' + t('att.' + b)]), ...objs2().filter(x => !bad.has(x.id)).map(x => [x.id, objName(x)])];
+  syncProps3(o);
   $('oParent').innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join(''); $('oParent').value = o.parent || '';
 }
 for (const p in PROP_IN) $(PROP_IN[p]).addEventListener('change', e => {
@@ -1172,6 +1190,7 @@ function aiWords(s) {
 let aiStage = true, aiMode = 'replace', aiText = '';
 
 function openAI() {
+  if (is3()) { setSpace('2d'); toast(t('ai2dOnly')); }
   stop();
   sheet(t('aiTitle'), []);
   const ex = [1, 2, 3, 4, 5].map(i => t('aiEx' + i));
@@ -1288,7 +1307,7 @@ function buildScene(sc, add) {
   // plan v2 (ids, places, timing, motions between objects) -> one shared timeline; older plans keep objects in parallel
   const v2 = objs.some(o => o.id || o.at || (o.motions || []).some(m => m.target || m.to || m.with || m.delay || m.duration || m.say || O.REL.includes(m.type)));
   const chars = objs.filter(o => o.kind === 'character'), others = objs.filter(o => o.kind !== 'character');
-  if (!add) { P.objects = []; P.loop = false; P.charHidden = P.charGone = !chars.length; P.bgKind = 'plain'; }
+  if (!add) { P.objects = P.objects.filter(o => o.d3); P.loop = false; P.charHidden = P.charGone = !chars.length; P.bgKind = 'plain'; }
   else if (chars.length) P.charHidden = P.charGone = false;
   if (sc.background) {
     if (sc.background.kind === 'color' || !O.BGS.includes(sc.background.kind)) { P.bgKind = 'plain'; if (sc.background.color) P.background = sc.background.color; }
@@ -1388,6 +1407,7 @@ addEventListener('keydown', e => {
 const ICON = { ball: '●', box: '■', star: '★', triangle: '▲', heart: '♥', sun: '☀', cloud: '☁', tree: '♣', bird: '🐦', fish: '🐟', car: '🚗', text: 'T', image: '🖼' };
 const charThere = () => !P.charGone;
 function addItems(at) {
+  if (is3()) return addItems3();
   const k = kind => ({ l: t('kind.' + kind), ic: ICON[kind], a: () => kind === 'image' ? (pendingImg = 'new', $('imgFile').click()) : addObject(kind, placeAt(kind, at)) });
   return [
     { h: t('addHdr.shape') }, ...['ball', 'box', 'star', 'triangle', 'heart'].map(k),
@@ -1438,6 +1458,7 @@ function addTyped() {
   addThing(found || null, v);
 }
 function addThing(emoji, name) {
+  if (is3()) { add3('thing3', { emoji, text: name || '', name: name || '' }); closeSheet(); return; }
   const o = addObject('thing', { text: name || undefined });
   o.emoji = emoji; o.name = name || ''; o.color = '#9775fa';
   if (!emoji) o.text = name;
@@ -1455,6 +1476,7 @@ function setTool(tl) {
   $('modeLbl').textContent = drawing ? t(tl === 'draw' ? 'addDraw' : 'addPen') : t('modeObj');
   $('vpHint').textContent = drawing ? t(tl === 'draw' ? 'modeDraw' : 'modePen') : '';
   cv.style.cursor = drawing ? 'crosshair' : '';
+  if (is3()) { v3?.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tl] || 'translate'); $('modeLbl').textContent = t('modeObj'); $('vpHint').textContent = t('hint3d'); }
   if (P) fit();
 }
 window.I18N?.onChange(() => setTool(tool));
@@ -1553,7 +1575,7 @@ function drawGrid(d, k) {
 // top menus
 const MENUS = {
   fileBtn: () => [
-    { l: t('new'), ic: '📄', a: () => load(blankProject()) }, { l: t('open'), ic: '📂', a: () => $('openFile').click() },
+    { l: t('new2d'), ic: '📄', a: () => load(blankProject()) }, { l: t('new3d'), ic: '🧊', a: () => load(blank3d()) }, { l: t('open'), ic: '📂', a: () => $('openFile').click() },
     { l: t('save'), ic: '💾', a: () => { fileSheet(); saveProject(); } }, { l: t('sample'), a: () => load(sampleProject()) },
     '-', { l: t('export'), ic: '🎞', a: () => $('expBtn').click() }],
   mEdit: () => [
@@ -1598,6 +1620,70 @@ cv.addEventListener('contextmenu', e => {
   openMenu(e.clientX, e.clientY, MENUS.mObject());
 });
 
+
+// ---- 3D: a second space next to 2D, like Blender's 2D Animation and General workspaces ----
+const ICON3 = { cube: '■', sphere: '●', cylinder: '▮', cone: '▲', torus: '◯', plane: '▭', ico: '⬢', camera: '🎥', light: '💡' };
+function addItems3() {
+  const k = kind => ({ l: t('kind.' + kind), ic: ICON3[kind], a: () => add3(kind) });
+  return [{ h: t('addHdr.mesh') }, ...['cube', 'sphere', 'ico', 'cylinder', 'cone', 'torus', 'plane'].map(k),
+    '-', { l: t('addEmoji'), ic: '🙂', a: openEmoji },
+    { h: t('addHdr.scene') }, k('camera'), k('light')];
+}
+function add3(kind, extra = {}) {
+  snapshot();
+  const o = window.View3D.make3(kind, Object.assign(kind === 'plane' ? { z: -1 } : {}, extra));
+  P.objects.push(o); selObj = o.id; changed(true);
+  return o;
+}
+function blank3d() {
+  const p = blankProject(); p.space = '3d'; p.name = t('untitled'); p.length = 48;
+  p.objects = window.View3D.defaultScene();
+  return p;
+}
+function setSpace(sp) {
+  if (!P || (P.space || '2d') === sp) { syncSpace(); return; }
+  snapshot(); P.space = sp; selObj = null;
+  if (sp === '3d' && !P.objects.some(o => o.d3)) P.objects.push(...window.View3D.defaultScene());
+  changed(true); syncSpace();
+}
+function syncSpace() {
+  const on = is3();
+  document.body.classList.toggle('sp3d', on);
+  $('sp2d').setAttribute('aria-selected', !on); $('sp3d').setAttribute('aria-selected', on);
+  if (on && !v3 && window.View3D) v3 = window.View3D.create($('cv3'), {
+    project: () => P, frame: () => frame, selected: () => selObj, active: () => is3(),
+    select: id => { if (selObj !== id) { selObj = id; changed(); } },
+    snapshot: () => snapshot(), changed: quick => { if (quick) { syncObjPanel(); renderTimeline(); } else changed(); }
+  });
+  setTool(on && (tool === 'draw' || tool === 'pen') ? 'move' : tool);
+  fit();
+}
+$('sp2d').onclick = () => setSpace('2d'); $('sp3d').onclick = () => setSpace('3d');
+$('sp2d').title = $('sp3d').title = t('sp3dT');
+for (const [id, w] of [['vFront', 'front'], ['vRight', 'right'], ['vTop', 'top'], ['vCam', 'camera'], ['vHome', 'home']]) $(id).onclick = () => { v3?.setView(w); $('vCam').setAttribute('aria-pressed', !!v3?.camView); };
+// properties of a 3D object
+const PROP3 = ['x', 'y', 'z', 'rx', 'ry', 'rz', 'sx', 'sy', 'sz', 'op'];
+const ui3 = (p, v) => p === 'op' ? Math.round(v * 100) : p[0] === 'r' ? Math.round(v * 10) / 10 : Math.round(v * 1000) / 1000;
+function syncProps3(o) {
+  if (!o || !o.d3) return;
+  const st = OB().stateAt(o, frame);
+  for (const p of PROP3) { const el = $('q_' + p); if (document.activeElement !== el) el.value = ui3(p, st[p]); }
+  $('lensRow').hidden = o.kind !== 'camera'; if (o.kind === 'camera' && document.activeElement !== $('oLens')) $('oLens').value = o.lens || 50;
+}
+for (const p of PROP3) $('q_' + p).addEventListener('change', e => {
+  const o = curObj(); if (!o || !o.d3 || e.target.value === '') return; snapshot();
+  let v = +e.target.value; if (p === 'op') v = Math.max(0, Math.min(1, v / 100));
+  OB().setProp(o, p, frame, v); changed();
+});
+$('oLens').addEventListener('change', e => { const o = curObj(); if (!o || o.kind !== 'camera') return; snapshot(); o.lens = Math.max(8, Math.min(300, +e.target.value || 50)); changed(); });
+$('props3').addEventListener('click', e => {
+  const b = e.target.closest('.kb'), o = curObj(); if (!b || !o) return;
+  const p = b.dataset.p, ks = o.tracks[p] || []; snapshot();
+  if (ks.some(k => k.f === frame)) { const v = OB().valueAt(o, p, frame); o.tracks[p] = ks.filter(k => k.f !== frame); if (!o.tracks[p].length) { delete o.tracks[p]; o.base[p] = v; } }
+  else OB().setKey(o, p, frame, OB().valueAt(o, p, frame));
+  changed();
+});
+
 // ---- plugin API for the self-trained in-betweener (step 4) ----
 window.Animator = {
   format: 'animator/v1',
@@ -1613,7 +1699,7 @@ function start(saved) {
   P = fixProject(p && p.format === 'animator/v1' ? p : sampleProject());
   frame = Math.min(saved?.frame ?? 0, P.length - 1);
   OB().setResolvers((id, f) => { const w = fk(P, poseAt(P, f))[id]; return w ? new DOMMatrix().translate(w.x1, w.y1).rotate(w.a * 180 / PI) : null; }, () => P.objects);
-  fillEase(); fillBg(); fillMotions(); syncFields(); changed();
+  fillEase(); fillBg(); fillMotions(); syncFields(); syncSpace(); changed();
   new ResizeObserver(fit).observe($('stage'));
   window.claude?.hot?.snapshot?.(() => ({ p: P, frame }));
   window.I18N?.onChange(() => { fillEase(); fillBg(); fillMotions(); syncFields(); changed(); closeSheet(); $('play').setAttribute('aria-label', playing ? t('pause') : t('play')); });

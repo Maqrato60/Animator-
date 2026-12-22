@@ -51,6 +51,9 @@ main{flex:1;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:
 #drawOpts input[type=color]{width:30px;height:24px;padding:1px}
 #vpHint{color:var(--mute);font-size:12px}
 .zoom{display:flex;gap:2px}.zoom button{min-height:24px;min-width:26px;padding:0;background:#474747}
+#cv3{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
+body.sp3d .only2d{display:none!important}body:not(.sp3d) .only3d{display:none!important}
+.ws.sp{margin-left:4px}.ws.sp button{font-weight:700}
 #cv{position:absolute;inset:0;width:100%;height:100%;touch-action:none;display:block}
 #bottom{background:var(--panel)}
 .bar{display:flex;flex-wrap:wrap;gap:4px;padding:3px 6px;align-items:center;background:var(--hdr);border-bottom:1px solid var(--line)}
@@ -153,6 +156,7 @@ input.txt{flex:1;min-height:26px;border-radius:4px;border:1px solid #3d3d3d;back
     <button class="mb" id="mObject" data-i18n="mObject" aria-haspopup="menu">Object</button>
     <button class="mb" id="mView" data-i18n="mView" aria-haspopup="menu">View</button>
   </nav>
+  <nav class="ws sp" role="tablist" aria-label="2D / 3D"><button id="sp2d" role="tab" aria-selected="true">2D</button><button id="sp3d" role="tab" aria-selected="false">3D</button></nav>
   <nav class="ws" role="tablist"><button id="wsLayout" role="tab" aria-selected="true" data-i18n="wsLayout">Layout</button><button id="wsAnim" role="tab" aria-selected="false" data-i18n="wsAnim">Animation</button></nav>
   <span class="sp"></span>
   <input id="name" aria-label="Project name" value="Walk cycle">
@@ -167,17 +171,18 @@ input.txt{flex:1;min-height:26px;border-radius:4px;border:1px solid #3d3d3d;back
     <button data-tool="move" aria-pressed="true" data-i18n-title="tool.move" data-i18n-aria="tool.move"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/></svg></button>
     <button data-tool="rotate" aria-pressed="false" data-i18n-title="tool.rotate" data-i18n-aria="tool.rotate"><svg class="i" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>
     <button data-tool="scale" aria-pressed="false" data-i18n-title="tool.scale" data-i18n-aria="tool.scale"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="11" width="10" height="10" rx="1"/><path d="M13 3h8v8M21 3l-9 9"/></svg></button>
-    <span class="tsep"></span>
-    <button data-tool="draw" aria-pressed="false" data-i18n-title="tool.draw" data-i18n-aria="tool.draw"><svg class="i" viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg></button>
-    <button data-tool="pen" aria-pressed="false" data-i18n-title="tool.pen" data-i18n-aria="tool.pen"><svg class="i" viewBox="0 0 24 24"><path d="M4 18 9 6l6 4-3 9z"/><circle cx="4" cy="18" r="1.6"/><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="10" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></button>
+    <span class="tsep only2d"></span>
+    <button class="only2d" data-tool="draw" aria-pressed="false" data-i18n-title="tool.draw" data-i18n-aria="tool.draw"><svg class="i" viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg></button>
+    <button class="only2d" data-tool="pen" aria-pressed="false" data-i18n-title="tool.pen" data-i18n-aria="tool.pen"><svg class="i" viewBox="0 0 24 24"><path d="M4 18 9 6l6 4-3 9z"/><circle cx="4" cy="18" r="1.6"/><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="10" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></button>
     <span class="tsep"></span>
     <button id="toolAdd" data-i18n-title="tool.add" data-i18n-aria="tool.add"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   </nav>
-  <section id="stage"><canvas id="cv" data-i18n-aria="stage"></canvas>
+  <section id="stage"><canvas id="cv" class="only2d" data-i18n-aria="stage"></canvas><canvas id="cv3" class="only3d" data-i18n-aria="stage"></canvas>
     <div id="vpHdr"><span id="modeLbl" data-i18n="modeObj">Object Mode</span>
       <span id="drawOpts" hidden><label for="drawColor" data-i18n="drawColor">Colour</label><input type="color" id="drawColor" value="#ffa028"><label for="drawW" data-i18n="drawW">Line</label><input type="number" id="drawW" min="1" max="60" value="6"><button id="drawFill" aria-pressed="true" data-i18n="drawFill">Fill</button><button id="drawSmooth" aria-pressed="true" data-i18n="drawSmooth">Smooth</button></span>
       <span id="vpHint"></span><span class="sp"></span>
-      <div class="zoom"><button id="zOut" data-i18n-title="zOut" data-i18n-aria="zOut">−</button><button id="zFit" data-i18n-title="zFit" data-i18n-aria="zFit"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button id="zIn" data-i18n-title="zIn" data-i18n-aria="zIn">+</button></div>
+      <div class="zoom only3d"><button id="vFront" data-i18n="vFront">Front</button><button id="vRight" data-i18n="vRight">Right</button><button id="vTop" data-i18n="vTop">Top</button><button id="vCam" aria-pressed="false" data-i18n="vCam">Camera</button><button id="vHome" data-i18n-title="mFit" data-i18n-aria="mFit"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+      <div class="zoom only2d"><button id="zOut" data-i18n-title="zOut" data-i18n-aria="zOut">−</button><button id="zFit" data-i18n-title="zFit" data-i18n-aria="zFit"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button id="zIn" data-i18n-title="zIn" data-i18n-aria="zIn">+</button></div>
     </div></section>
   <section id="bottom">
     <div class="bar">
@@ -197,8 +202,8 @@ input.txt{flex:1;min-height:26px;border-radius:4px;border:1px solid #3d3d3d;back
       </div>
       <span class="sep"></span>
       <div class="grp">
-        <button id="onion" aria-pressed="true" data-i18n-title="onionT" data-i18n="onion">Onion</button>
-        <button id="ik" aria-pressed="false" data-i18n-title="ikT" data-i18n="ik">IK</button>
+        <button id="onion" class="only2d" aria-pressed="true" data-i18n-title="onionT" data-i18n="onion">Onion</button>
+        <button id="ik" class="only2d" aria-pressed="false" data-i18n-title="ikT" data-i18n="ik">IK</button>
         <button id="dsMode" aria-pressed="false" data-i18n-title="graphT" data-i18n="graphBtn">Curves</button>
       </div>
     </div>
@@ -226,7 +231,7 @@ input.txt{flex:1;min-height:26px;border-radius:4px;border:1px solid #3d3d3d;back
           <div id="paneObj" style="display:grid;gap:4px">
           <details id="objPanel" open hidden><summary data-i18n="objProps">Object</summary><div class="db">
       <div class="row"><input id="oName" class="txt" data-i18n-aria="objName"></div>
-      <div class="props">
+      <div class="props only2d">
         <label for="oX">X</label><input type="number" id="oX" step="1"><button class="kb" data-p="x"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button>
         <label for="oY">Y</label><input type="number" id="oY" step="1"><button class="kb" data-p="y"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button>
         <label for="oRot" data-i18n="pRot">Rotation</label><input type="number" id="oRot" step="1"><button class="kb" data-p="rot"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button>
@@ -234,14 +239,16 @@ input.txt{flex:1;min-height:26px;border-radius:4px;border:1px solid #3d3d3d;back
         <label for="oSy" data-i18n="pH">Height %</label><input type="number" id="oSy" step="5"><button class="kb" data-p="sy"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button>
         <label for="oOp" data-i18n="pOp">Opacity %</label><input type="number" id="oOp" step="5" min="0" max="100"><button class="kb" data-p="op"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button>
       </div>
+      <div class="props only3d" id="props3"><h3 class="g3" data-i18n="p3Loc" style="grid-column:1/-1"></h3><label for="q_x">X</label><input type="number" id="q_x" step="0.1"><button class="kb" data-p="x"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button><label for="q_y">Y</label><input type="number" id="q_y" step="0.1"><button class="kb" data-p="y"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button><label for="q_z">Z</label><input type="number" id="q_z" step="0.1"><button class="kb" data-p="z"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button><h3 class="g3" data-i18n="p3Rot" style="grid-column:1/-1"></h3><label for="q_rx">X</label><input type="number" id="q_rx" step="5"><button class="kb" data-p="rx"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button><label for="q_ry">Y</label><input type="number" id="q_ry" step="5"><button class="kb" data-p="ry"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button><label for="q_rz">Z</label><input type="number" id="q_rz" step="5"><button class="kb" data-p="rz"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button><h3 class="g3" data-i18n="p3Scale" style="grid-column:1/-1"></h3><label for="q_sx">X</label><input type="number" id="q_sx" step="0.1"><button class="kb" data-p="sx"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button><label for="q_sy">Y</label><input type="number" id="q_sy" step="0.1"><button class="kb" data-p="sy"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button><label for="q_sz">Z</label><input type="number" id="q_sz" step="0.1"><button class="kb" data-p="sz"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button><label for="q_op" data-i18n="pOp">Opacity %</label><input type="number" id="q_op" step="5" min="0" max="100"><button class="kb" data-p="op"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 21 12 12 21 3 12z"/></svg></button></div>
+      <div class="row only3d" id="lensRow"><label for="oLens" data-i18n="lens">Focal length</label><input type="number" id="oLens" min="8" max="300" step="1"></div>
       <p class="note" data-i18n="keyNote">Diamond: add or remove a key for that property on this frame.</p>
-      <div class="row"><label for="oColor" data-i18n="pColor">Colour</label><input type="color" id="oColor"><button id="oFront" aria-pressed="true" data-i18n="front">In front</button></div>
+      <div class="row"><label for="oColor" data-i18n="pColor">Colour</label><input type="color" id="oColor"><button id="oFront" class="only2d" aria-pressed="true" data-i18n="front">In front</button></div>
       <div class="row" id="oTextRow"><input id="oText" class="txt" data-i18n-aria="pText"></div>
-      <div class="row"><label for="oParent" data-i18n="parent">Attach to</label><select id="oParent"></select></div>
+      <div class="row only2d"><label for="oParent" data-i18n="parent">Attach to</label><select id="oParent"></select></div>
       <div class="row" id="oImgRow"><button id="oImg" data-i18n="pickImg">Choose picture…</button></div>
-      <h3 data-i18n="motion" style="margin-top:12px">Ready-made motion</h3>
-      <div class="row"><select id="oMotion" data-i18n-aria="motion"></select><button id="oApply" data-i18n="apply">Add</button></div>
-      <p class="note" data-i18n="motionNote">Adds keys from this frame on. You can change every key afterwards.</p>
+      <h3 class="only2d" data-i18n="motion" style="margin-top:12px">Ready-made motion</h3>
+      <div class="row only2d"><select id="oMotion" data-i18n-aria="motion"></select><button id="oApply" data-i18n="apply">Add</button></div>
+      <p class="note only2d" data-i18n="motionNote">Adds keys from this frame on. You can change every key afterwards.</p>
       <div class="row"><button id="oClear" data-i18n="clearAnim">Remove animation</button></div>
     </div></details>
           <details id="charPanel" open><summary data-i18n="selPart">Selected part</summary><div class="db">
@@ -290,6 +297,8 @@ input.txt{flex:1;min-height:26px;border-radius:4px;border:1px solid #3d3d3d;back
 <script src="scene-ai-weights.js"></script>
 <script src="scene-ai.js"></script>
 <script src="objects.js"></script>
+<script src="vendor/three-bundle.js"></script>
+<script src="view3d.js"></script>
 <script src="app.js"></script>
 <script src="ai-weights.js"></script>
 <script src="ai.js"></script>
