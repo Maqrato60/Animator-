@@ -2370,6 +2370,7 @@ function updateStatus0() {
 { const O = window.AnimObjects, raw = O.setProp; O.setProp = (o, p, f, v, force) => raw(o, p, f, v, force || !!P?.autoKey); }
 $('autoKey').onclick = () => { P.autoKey = !P.autoKey; $('autoKey').setAttribute('aria-pressed', !!P.autoKey); };
 $('endF').addEventListener('change', e => { snapshot(); P.length = Math.max(2, Math.min(600, Math.round(+e.target.value || P.length))); if (frame >= P.length) frame = P.length - 1; changed(true); e.target.blur(); });
+addEventListener('pointerup', () => setTimeout(updateStatus, 0)); addEventListener('keyup', () => setTimeout(updateStatus, 0));
 let scrMouse = { x: 0, y: 0 }; addEventListener('pointermove', e => { scrMouse = { x: e.clientX, y: e.clientY }; }, { passive: true });
 
 // ---- plugin API for the self-trained in-betweener (step 4) ----
