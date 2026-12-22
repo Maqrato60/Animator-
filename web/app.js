@@ -718,12 +718,13 @@ function bkeys(e) {
   }
   if (m) return false;
   if (is3()) {
-    const mode = { g: 'move', r: 'rotate', s: 'scale' }[k];
-    if (mode && !e.altKey) { setTool(mode); return true; }
+    if (k === 'tab' && !e.ctrlKey) { if (v3?.modal) return true; setMode(emode === 'edit' ? 'object' : 'edit'); return true; }
+    if (v3?.key(e)) return true;
+    if (emode === 'edit') return false;
     const vw = { '1': 'front', '3': 'right', '7': 'top', '0': 'camera' }[e.key] || { Numpad1: 'front', Numpad3: 'right', Numpad7: 'top', Numpad0: 'camera' }[e.code];
     if (vw) { v3?.setView(vw); $('vCam').setAttribute('aria-pressed', !!v3?.camView); return true; }
     if (k === 'home') { v3?.setView('home'); return true; }
-    if (k === 'd' && e.shiftKey) { $('objDup').click(); return true; }
+    if (k === 'd' && e.shiftKey) { if (curObj()) { $('objDup').click(); v3?.startModal('move', { noSnap: true }); } return true; }
     if (k === 'p') return true;
   }
   if (k === 'g' && !e.altKey) { startModal('move'); return true; }
@@ -827,7 +828,7 @@ $('resetPose').onclick = () => editPose(q => { const r = restPose(P, q.x, q.y); 
 
 // selected bone rotation slider
 function syncSel() {
-  syncObjPanel();
+  syncObjPanel(); refreshModes();
   const b = bone(sel); $('bone').textContent = t('bone.' + b.id) === 'bone.' + b.id ? b.name : t('bone.' + b.id);
   const q = poseAt(P, frame);
   const deg = Math.round(wrap(q.r[sel] ?? 0) * 180 / PI);
@@ -1631,9 +1632,22 @@ function addThing(emoji, name) {
 let tool = 'move', sketch = null, emode = 'object', editPt = null, eraseCur = null, newDrawing = false;
 const DEF_TOOL = { object: 'move', edit: 'points', draw: 'brush' };
 const editable = o => o && (o.kind === 'sketch' || o.kind === 'path');
+// Blender: the modes you can pick depend on the active object
+const isMesh3 = o => o && o.d3 && (window.View3D?.MESH_KINDS || []).includes(o.kind);
+function modesFor(o) {
+  if (is3()) return isMesh3(o) ? ['object', 'edit'] : ['object'];
+  if (editable(o)) return ['object', 'edit', 'draw'];
+  return o ? ['object'] : ['object', 'draw'];
+}
+function refreshModes() {
+  const ok = modesFor(curObj());
+  for (const op of $('modeSel').options) op.hidden = op.disabled = !ok.includes(op.value);
+  if (!ok.includes(emode) && !(emode === 'draw' && !is3())) setMode('object');
+}
 function setMode(m) {
-  if (is3() && m !== 'object') { toast(t('mode3dLater')); m = 'object'; }
-  if (m === 'edit' && !editable(curObj())) { toast(t('editNeedsDrawing')); m = 'object'; }
+  if (is3() && m === 'draw') { toast(t('mode3dLater')); m = 'object'; }
+  if (is3()) { const on = m === 'edit' && !!v3?.setEdit(true); if (m === 'edit' && !on) { toast(t('editNeedsMesh')); m = 'object'; } if (m !== 'edit' && v3?.editing) v3.setEdit(false); }
+  else if (m === 'edit' && !editable(curObj())) { toast(t('editNeedsDrawing')); m = 'object'; }
   emode = m; sketch = null; editPt = null; eraseCur = null;
   document.body.dataset.mode = m; $('modeSel').value = m;
   setTool(DEF_TOOL[m]);
@@ -1646,11 +1660,11 @@ function setTool(tl) {
   $('drawOpts').hidden = emode !== 'draw';
   $('vpHint').textContent = emode === 'draw' ? t('hint.' + tl) : emode === 'edit' ? t('hint.points') : '';
   cv.style.cursor = emode === 'draw' ? (tl === 'fill' ? 'cell' : tl === 'eraser' ? 'none' : 'crosshair') : '';
-  if (is3()) { v3?.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tl] || 'translate'); $('vpHint').textContent = t('hint3d'); }
+  if (is3()) { v3?.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tl] || 'translate'); $('vpHint').textContent = t(emode === 'edit' ? 'hint.mesh' : 'hint3d'); }
   if (P) fit();
 }
 window.I18N?.onChange(() => { setTool(tool); if (chatEl() && !chatEl().hidden) renderChat(); });
-document.querySelectorAll('#tools [data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+document.querySelectorAll('#tools [data-tool]').forEach(b => b.onclick = () => { if (is3() && emode === 'edit' && v3) { v3.startModal({ move: 'move', rotate: 'rot', scale: 'scale' }[b.dataset.tool] || 'move'); return; } setTool(b.dataset.tool); });
 $('toolAdd').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.right + 4, r.top, addItems()); };
 for (const id of ['drawFill', 'drawSmooth']) $(id).onclick = e => e.currentTarget.setAttribute('aria-pressed', e.currentTarget.getAttribute('aria-pressed') !== 'true');
 $('newLayer').onclick = () => { newDrawing = true; selObj = null; changed(); toast(t('newLayerHint')); };
@@ -1981,11 +1995,16 @@ function syncSpace() {
   if (on && !v3 && window.View3D) v3 = window.View3D.create($('cv3'), {
     project: () => P, frame: () => frame, selected: () => selObj, active: () => is3(),
     select: id => { if (selObj !== id) { selObj = id; changed(); } },
-    snapshot: () => snapshot(), changed: quick => { if (quick) { syncObjPanel(); renderTimeline(); } else changed(); }
+    snapshot: () => snapshot(), changed: quick => { if (quick) { syncObjPanel(); renderTimeline(); } else changed(); },
+    undo: () => { if (undoS.length) { P = fixProject(JSON.parse(undoS.pop())); changed(true); } },
+    hint: m => { $('vpHint').textContent = m ? t('modal.' + m.type) + (m.axis ? ' · ' + m.axis : '') + ' — ' + t('modal.keys') : t(emode === 'edit' ? 'hint.mesh' : 'hint3d'); },
+    selMode: n => syncSelMode(n)
   });
-  setMode(on ? 'object' : emode);
+  setMode(on ? (emode === 'edit' && v3?.editing ? 'edit' : 'object') : emode);
   fit();
 }
+function syncSelMode(n) { ['selV', 'selE', 'selF'].forEach((id, i) => $(id).setAttribute('aria-pressed', i + 1 === n)); }
+['selV', 'selE', 'selF'].forEach((id, i) => $(id).onclick = () => { if (v3) { v3.selMode = i + 1; syncSelMode(i + 1); } });
 $('sp2d').onclick = () => setSpace('2d'); $('sp3d').onclick = () => setSpace('3d');
 $('sp2d').title = $('sp3d').title = t('sp3dT');
 for (const [id, w] of [['vFront', 'front'], ['vRight', 'right'], ['vTop', 'top'], ['vCam', 'camera'], ['vHome', 'home']]) $(id).onclick = () => { v3?.setView(w); $('vCam').setAttribute('aria-pressed', !!v3?.camView); };
