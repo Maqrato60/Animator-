@@ -98,8 +98,68 @@
     for (const [a, b] of m.e || []) add(a, b);
     return out;
   }
-  function geomOf(m) {   // flat shaded triangles (Blender's default look); tri -> face map for picking
-    const pos = [], triFace = [];
+  // ---- modifiers (non-destructive, like Blender's stack): subsurf, mirror, array ----
+  function catmullClark(m) {
+    const V = m.v, F = m.f, nv = V.length, out = { v: [], f: [], e: [] };
+    const add = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+    const fp = F.map(f => faceCenter(m, f));
+    const eMap = new Map(), key = (a, b) => a < b ? a + '_' + b : b + '_' + a;
+    F.forEach((f, fi) => f.forEach((a, i) => { const b = f[(i + 1) % f.length], k = key(a, b); const e = eMap.get(k) || { a, b, fs: [] }; e.fs.push(fi); eMap.set(k, e); }));
+    const vF = Array.from({ length: nv }, () => []), vE = Array.from({ length: nv }, () => []);
+    F.forEach((f, fi) => f.forEach(a => vF[a].push(fi)));
+    for (const e of eMap.values()) { vE[e.a].push(e); vE[e.b].push(e); }
+    // new positions of the old vertices
+    for (let i = 0; i < nv; i++) {
+      const P = V[i], bnd = vE[i].filter(e => e.fs.length < 2);
+      if (bnd.length >= 2) { let s = [P[0] * 6, P[1] * 6, P[2] * 6]; for (const e of bnd.slice(0, 2)) s = add(s, V[e.a === i ? e.b : e.a], 1); out.v.push(s.map(x => x / 8)); continue; }
+      const n = vF[i].length; if (!n) { out.v.push(P.slice()); continue; }
+      let Fa = [0, 0, 0], Ra = [0, 0, 0];
+      for (const fi of vF[i]) Fa = add(Fa, fp[fi], 1 / n);
+      for (const e of vE[i]) Ra = add(Ra, V[e.a].map((x, k) => (x + V[e.b][k]) / 2), 1 / vE[i].length);
+      out.v.push([0, 1, 2].map(k => (Fa[k] + 2 * Ra[k] + (n - 3) * P[k]) / n));
+    }
+    const fIdx = fp.map(p => { out.v.push(p); return out.v.length - 1; });
+    const eIdx = new Map();
+    for (const [k, e] of eMap) {
+      const mid = V[e.a].map((x, j) => (x + V[e.b][j]) / 2);
+      out.v.push(e.fs.length === 2 ? [0, 1, 2].map(j => (V[e.a][j] + V[e.b][j] + fp[e.fs[0]][j] + fp[e.fs[1]][j]) / 4) : mid);
+      eIdx.set(k, out.v.length - 1);
+    }
+    F.forEach((f, fi) => f.forEach((a, i) => { const n = f.length; out.f.push([a, eIdx.get(key(a, f[(i + 1) % n])), fIdx[fi], eIdx.get(key(f[(i + n - 1) % n], a))]); }));
+    return out;
+  }
+  function mirrorMesh(m, axis) {
+    const k = { x: 0, y: 1, z: 2 }[axis] ?? 0, n = m.v.length, map = [], v = m.v.map(p => p.slice());
+    m.v.forEach((p, i) => { if (Math.abs(p[k]) < 1e-4) map[i] = i; else { const q = p.slice(); q[k] = -q[k]; v.push(q); map[i] = v.length - 1; } });
+    return { v, f: m.f.concat(m.f.map(f => f.map(i => map[i]).reverse())), e: (m.e || []).concat((m.e || []).map(e => e.map(i => map[i]))) };
+  }
+  function arrayMesh(m, count, rel) {
+    const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; m.v.forEach(p => p.forEach((x, k) => { lo[k] = Math.min(lo[k], x); hi[k] = Math.max(hi[k], x); }));
+    const off = [0, 1, 2].map(k => (rel[k] || 0) * (hi[k] - lo[k])), out = { v: [], f: [], e: [] };
+    for (let c = 0; c < Math.max(1, Math.min(50, count)); c++) {
+      const base = out.v.length; m.v.forEach(p => out.v.push(p.map((x, k) => x + off[k] * c)));
+      m.f.forEach(f => out.f.push(f.map(i => i + base))); (m.e || []).forEach(e => out.e.push(e.map(i => i + base)));
+    }
+    return out;
+  }
+  function applyMods(m, mods) {
+    let r = m;
+    for (const md of mods || []) {
+      if (md.show === false) continue;
+      if (md.type === 'subsurf') for (let i = 0; i < Math.max(0, Math.min(3, md.levels ?? 1)); i++) { if (r.f.reduce((s, f) => s + f.length, 0) > 60000) break; r = catmullClark(r); }
+      if (md.type === 'mirror') r = mirrorMesh(r, md.axis || 'x');
+      if (md.type === 'array') r = arrayMesh(r, md.count ?? 2, [md.ox ?? 1, md.oy ?? 0, md.oz ?? 0]);
+    }
+    return r;
+  }
+  function geomOf(m, smooth) {   // flat shaded triangles (Blender's default look) or smooth; tri -> face map for picking
+    const triFace = [];
+    if (smooth) {
+      const idx = []; m.f.forEach((f, fi) => { for (let i = 1; i < f.length - 1; i++) { idx.push(f[0], f[i], f[i + 1]); triFace.push(fi); } });
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(m.v.flat(), 3)); g.setIndex(idx); g.computeVertexNormals(); g.userData.triFace = triFace;
+      return g;
+    }
+    const pos = [];
     m.f.forEach((f, fi) => { for (let i = 1; i < f.length - 1; i++) { for (const k of [f[0], f[i], f[i + 1]]) pos.push(...m.v[k]); triFace.push(fi); } });
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); g.userData.triFace = triFace;
     return g;
@@ -111,7 +171,8 @@
     renderer.outputColorSpace = T.SRGBColorSpace;
     const scene = new T.Scene(); scene.background = new T.Color('#393939');
     const world = new T.Group(); world.rotation.x = -Math.PI / 2; scene.add(world);
-    scene.add(new T.HemisphereLight('#ffffff', '#555560', 1.3));
+    scene.add(new T.HemisphereLight('#ffffff', '#555560', 0.9));
+    if (A.RoomEnvironment) { const pm = new T.PMREMGenerator(renderer); scene.environment = pm.fromScene(new A.RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.6; }
     const fill = new T.DirectionalLight('#ffffff', 0.5); fill.position.set(-4, 6, 8); scene.add(fill);
     // floor grid and the red X / green Y axes, viewport only (layer 1)
     const helpers = new T.Group(); scene.add(helpers);
@@ -148,6 +209,11 @@
       else { g.font = '800 64px "Segoe UI", system-ui, sans-serif'; g.fillStyle = o.color || '#fff'; g.fillText((o.text || '?').slice(0, 12), 128, 128); }
       const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; return t;
     }
+    // what the viewport shows: the modifier result, or the bare mesh while editing / sculpting it
+    const bare = o => (ed.on && ed.id === o.id) || (sc.on && sc.id === o.id);
+    const gkey = o => (o.mv || 0) + '|' + JSON.stringify(o.mods || []) + '|' + !!o.smooth + '|' + bare(o);
+    const rgeom = o => geomOf(bare(o) ? meshOf(o) : applyMods(meshOf(o), o.mods), !!o.smooth);
+    const sc = { on: false, id: null };
     const lineMat = c => new T.LineBasicMaterial({ color: c });
     function build(o) {
       let node;
@@ -173,8 +239,8 @@
         const sp = new T.Sprite(new T.SpriteMaterial({ map: spriteTex(o), transparent: true })); sp.scale.set(2, 2, 2); node.add(sp); node.userData.sprite = sp;
       } else {
         node = new T.Group();
-        const mat = new T.MeshStandardMaterial({ color: o.color, roughness: 0.55, metalness: 0.05, side: T.DoubleSide, transparent: true, flatShading: true, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-        const mesh = new T.Mesh(geomOf(meshOf(o)), mat); node.add(mesh); node.userData.mesh = mesh; node.userData.mv = o.mv || 0;
+        const mat = new T.MeshStandardMaterial({ color: o.color, roughness: 0.55, metalness: 0.05, side: T.DoubleSide, transparent: true, flatShading: !o.smooth, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+        const mesh = new T.Mesh(rgeom(o), mat); node.add(mesh); node.userData.mesh = mesh; node.userData.gk = gkey(o);
         const out = new T.Mesh(mesh.geometry, new T.MeshBasicMaterial({ color: '#ffa028', side: T.BackSide })); out.layers.set(1); out.visible = false; node.add(out); node.userData.outline = out;
       }
       node.userData.id = o.id; node.traverse(n => n.userData.id = o.id);
@@ -195,7 +261,8 @@
         n.visible = !o.hidden;
         const u = n.userData, sel = o.id === selId;
         if (u.gp && u.mv !== (o.mv || 0)) { gpBuild(u.gp, o); u.mv = o.mv || 0; }
-        if (u.mesh && u.mv !== (o.mv || 0)) { const g = geomOf(meshOf(o)); u.mesh.geometry.dispose(); u.mesh.geometry = g; u.outline.geometry = g; u.mv = o.mv || 0; }
+        if (u.mesh && u.gk !== gkey(o)) { const g = rgeom(o); u.mesh.geometry.dispose(); u.mesh.geometry = g; u.outline.geometry = g; u.gk = gkey(o); u.mesh.material.flatShading = !o.smooth; u.mesh.material.needsUpdate = true; }
+        if (u.mesh) { const M = o.mat || {}; u.mesh.material.metalness = M.metal ?? 0; u.mesh.material.roughness = M.rough ?? 0.5; u.mesh.material.emissive.set(o.color); u.mesh.material.emissiveIntensity = M.emit ?? 0; }
         if (u.mesh) { u.mesh.material.color.set(o.color); u.mesh.material.opacity = Math.max(0, Math.min(1, s.op)); u.outline.visible = sel && !(ed.on && ed.id === o.id); u.outline.scale.setScalar(1 + 0.035 / Math.max(0.2, Math.max(n.scale.x, n.scale.y, n.scale.z))); }
         if (u.sprite) u.sprite.material.opacity = Math.max(0, Math.min(1, s.op));
         if (u.lines) u.lines.material.color.set(sel ? '#ffa028' : '#111111');
@@ -204,7 +271,7 @@
       }
       for (const [id, e] of nodes) if (!seen.has(id)) { world.remove(e.node); nodes.delete(id); }
       const sel = selId && nodes.get(selId);
-      if (ed.on || modal || dr.on) { if (gizmo.object) gizmo.detach(); }
+      if (ed.on || modal || dr.on || sc.on) { if (gizmo.object) gizmo.detach(); }
       else if (sel && !sel.node.visible) gizmo.detach();
       else if (sel && gizmo.object !== sel.node) gizmo.attach(sel.node);
       else if (!sel && gizmo.object) gizmo.detach();
@@ -770,6 +837,76 @@
     };
     addEventListener('pointerup', finishDraw);
     const curGP = () => api.project().objects.find(o => o.id === dr.id);
+    // ---- Sculpt Mode: brushes push the surface around under the mouse ----
+    const cursorEl = document.createElement('div'); cursorEl.className = 'sculptcur'; cursorEl.hidden = true; document.body.append(cursorEl);
+    function setSculpt(on) {
+      const o = api.project().objects.find(x => x.id === api.selected());
+      if (on && !(o && o.d3 && MESH_KINDS.includes(o.kind))) return false;
+      if (on && !o.mesh) o.mesh = JSON.parse(JSON.stringify(prim(o.kind)));
+      sc.on = on; sc.id = on ? o.id : null; sc.stroke = null; cursorEl.hidden = !on; if (on) gizmo.detach();
+      render(); return true;
+    }
+    function topo(m) {   // vertex normals and neighbours
+      const n = m.v.map(() => [0, 0, 0]), nb = m.v.map(() => new Set());
+      for (const f of m.f) {
+        let x = 0, y = 0, z = 0;
+        for (let i = 0; i < f.length; i++) { const a = m.v[f[i]], b = m.v[f[(i + 1) % f.length]]; x += (a[1] - b[1]) * (a[2] + b[2]); y += (a[2] - b[2]) * (a[0] + b[0]); z += (a[0] - b[0]) * (a[1] + b[1]); nb[f[i]].add(f[(i + 1) % f.length]); nb[f[(i + 1) % f.length]].add(f[i]); }
+        for (const i of f) { n[i][0] += x; n[i][1] += y; n[i][2] += z; }
+      }
+      return { n: n.map(v => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }), nb };
+    }
+    function hitSurface(x, y, node) {
+      ray.setFromCamera(ndc(x, y), view);
+      const h = ray.intersectObject(node.userData.mesh, false)[0]; return h ? h.point : null;
+    }
+    function sculptDab(x, y, first) {
+      const S = sc.stroke, o = S.o, node = S.node, m = o.mesh, b = S.b;
+      if (b.brush === 'grab') {
+        const a = planeHit(S.x0, S.y0, S.hitW), c = planeHit(x, y, S.hitW); if (!a || !c) return;
+        const d = node.worldToLocal(c.clone()).sub(node.worldToLocal(a.clone()));
+        S.grab.forEach(([i, w, p]) => { m.v[i] = R5(V3(p).add(d.clone().multiplyScalar(w))); });
+        bump(o); return;
+      }
+      const hitW = hitSurface(x, y, node); if (!hitW) return;
+      const hit = node.worldToLocal(hitW.clone()), sx = node.getWorldScale(new T.Vector3()).x || 1;
+      const r = Math.max(1e-4, b.radius * wpp(hitW) / sx), { n, nb } = topo(m), str = b.strength * (b.invert ? -1 : 1);
+      const inR = []; m.v.forEach((p, i) => { const d = V3(p).distanceTo(hit); if (d < r) { const t = 1 - d / r; inR.push([i, t * t * (3 - 2 * t)]); } });
+      if (!inR.length) return;
+      const an = new T.Vector3(); inR.forEach(([i, w]) => an.add(V3(n[i]).multiplyScalar(w))); an.normalize();
+      const step = r * 0.08 * str;
+      if (b.brush === 'smooth') {
+        const nv = inR.map(([i, w]) => { const s = [...nb[i]]; if (!s.length) return null; const avg = s.reduce((acc, j) => acc.add(V3(m.v[j])), new T.Vector3()).divideScalar(s.length); return [i, V3(m.v[i]).lerp(avg, Math.min(1, Math.abs(b.strength) * w))]; });
+        nv.forEach(e => { if (e) m.v[e[0]] = R5(e[1]); });
+      } else if (b.brush === 'flatten') {
+        const c = new T.Vector3(); let ws = 0; inR.forEach(([i, w]) => { c.add(V3(m.v[i]).multiplyScalar(w)); ws += w; }); c.divideScalar(ws || 1);
+        inR.forEach(([i, w]) => { const p = V3(m.v[i]), d = p.clone().sub(c).dot(an); m.v[i] = R5(p.sub(an.clone().multiplyScalar(d * w * Math.min(1, Math.abs(b.strength))))); });
+      } else {
+        inR.forEach(([i, w]) => { const dir = b.brush === 'inflate' ? V3(n[i]) : an; m.v[i] = R5(V3(m.v[i]).add(dir.clone().multiplyScalar(step * w))); });
+      }
+      bump(o);
+    }
+    canvas.addEventListener('pointerdown', e => {
+      if (!sc.on || e.button !== 0 || modal || tool2) return;
+      const o = api.project().objects.find(x => x.id === sc.id), node = nodeOf(o); if (!o?.mesh || !node) return;
+      const b = api.sculptBrush(); b.invert = e.ctrlKey; if (e.shiftKey) b.brush = 'smooth';
+      const hitW = hitSurface(e.clientX, e.clientY, node); if (!hitW) return;   // drags off the mesh still orbit with the other buttons
+      e.preventDefault(); e.stopImmediatePropagation(); canvas.setPointerCapture?.(e.pointerId);
+      api.snapshot();
+      sc.stroke = { o, node, b, x0: e.clientX, y0: e.clientY, hitW, lx: e.clientX, ly: e.clientY };
+      if (b.brush === 'grab') {
+        const hit = node.worldToLocal(hitW.clone()), sx = node.getWorldScale(new T.Vector3()).x || 1, r = b.radius * wpp(hitW) / sx;
+        sc.stroke.grab = []; o.mesh.v.forEach((p, i) => { const d = V3(p).distanceTo(hit); if (d < r) { const t = 1 - d / r; sc.stroke.grab.push([i, t * t * (3 - 2 * t), p.slice()]); } });
+      } else sculptDab(e.clientX, e.clientY, true);
+      render(); api.changed(true);
+    }, true);
+    canvas.addEventListener('pointermove', e => {
+      if (sc.on) { const r = api.sculptBrush().radius; Object.assign(cursorEl.style, { left: e.clientX - r + 'px', top: e.clientY - r + 'px', width: r * 2 + 'px', height: r * 2 + 'px' }); cursorEl.hidden = false; }
+      const S = sc.stroke; if (!S) return;
+      if (S.b.brush !== 'grab' && Math.hypot(e.clientX - S.lx, e.clientY - S.ly) < Math.max(2, S.b.radius * 0.15)) return;
+      S.lx = e.clientX; S.ly = e.clientY; sculptDab(e.clientX, e.clientY); render(); api.changed(true);
+    });
+    canvas.addEventListener('pointerleave', () => { if (!sc.stroke) cursorEl.hidden = true; });
+    addEventListener('pointerup', () => { if (sc.stroke) { sc.stroke = null; api.changed(); } });
     function key(e) {   // returns true when the 3D view used the key
       const k = e.key.toLowerCase();
       if (tool2) { if (k === 'escape') endTool2(false); else if (k === 'enter' || k === ' ') endTool2(!!(tool2.kind !== 'loopcut' || tool2.fresh)); return true; }
@@ -787,6 +924,7 @@
         if (ed.on && k === 'i') { const o = curO(); ed.sel = new Set(o.mesh.v.map((_, i) => i).filter(i => !ed.sel.has(i))); render(); return true; }
         return false;
       }
+      if (sc.on) return false;
       if (k === 'g' && !e.altKey) return startModal('move');
       if (k === 'r' && !e.altKey) return startModal('rot');
       if (k === 's' && !e.altKey) return startModal('scale');
@@ -830,11 +968,11 @@
       view.lookAt(orbit.target); orbit.update(); render();
     }
     return {
-      render, resize, renderTo, setView, setMode: m => gizmo.setMode(m), key, setEdit, setDraw, startModal, startTool2, subdivide: opSubdivide, extrude: () => opExtrude(), merge: opMerge, del: opDelete, face: opFace, median, setMedian, dims: o => dims(o),
-      get camView() { return camView; }, get dragging() { return dragging; }, get editing() { return ed.on; }, get drawing() { return dr.on; }, get modal() { return !!(modal || tool2); },
+      render, resize, renderTo, setView, setMode: m => gizmo.setMode(m), key, setEdit, setDraw, setSculpt, startModal, startTool2, subdivide: opSubdivide, extrude: () => opExtrude(), merge: opMerge, del: opDelete, face: opFace, median, setMedian, dims: o => dims(o),
+      get camView() { return camView; }, get dragging() { return dragging; }, get editing() { return ed.on; }, get drawing() { return dr.on; }, get sculpting() { return sc.on; }, get modal() { return !!(modal || tool2); },
       get selMode() { return ed.mode; }, set selMode(n) { ed.mode = n; render(); }, get selCount() { return ed.sel.size; },
       screenOf: (id, p) => { const n = nodes.get(id)?.node; return n ? toScreen(n.localToWorld(new T.Vector3(...p))) : null; }
     };
   }
-  window.View3D = { create, make3, defaultScene, KINDS3, COLORS3, MESH_KINDS, prim };
+  window.View3D = { create, make3, defaultScene, KINDS3, COLORS3, MESH_KINDS, prim, applyMods, meshOf: o => meshOf(o) };
 })();

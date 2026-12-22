@@ -134,7 +134,7 @@ button.ai{background:linear-gradient(135deg,#7b5cff,#4772b3);border-color:transp
 .kb{min-width:26px;padding:0;background:transparent;border:0;box-shadow:none}.kb .i{width:14px;height:14px}
 .kb.has .i{stroke:var(--sel)}.kb.on{background:transparent}.kb.on .i{stroke:var(--sel);fill:var(--sel)}
 input.txt{flex:1;min-height:26px;border-radius:4px;border:1px solid #3d3d3d;background:var(--field);padding:0 8px;font-family:inherit;color:inherit;width:100%}
-#objPanel[hidden],#charPanel[hidden],#inbPanel[hidden],.row[hidden],#paneObj[hidden],#paneScene[hidden]{display:none!important}
+#objPanel[hidden],#charPanel[hidden],#inbPanel[hidden],.row[hidden],#paneObj[hidden],#paneScene[hidden],#paneMod[hidden],#paneMat[hidden]{display:none!important}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,40px);opacity:0;background:#474747;color:#fff;padding:8px 14px;border-radius:6px;font-weight:600;z-index:20;transition:.25s;pointer-events:none;max-width:90vw;box-shadow:0 6px 24px rgba(0,0,0,.5)}
 #toast.show{opacity:1;transform:translate(-50%,0)}
 #msg{margin:0}
@@ -170,6 +170,12 @@ input.txt{flex:1;min-height:26px;border-radius:4px;border:1px solid #3d3d3d;back
 #npanel[hidden]{display:none}#npanel header{font-weight:600;padding:6px 0;border-bottom:1px solid #3a3a3a;margin-bottom:4px}#npanel h4{margin:8px 0 3px;font-size:12px;color:#bbb;font-weight:600}
 #npanel .nr{display:flex;align-items:center;gap:6px;margin:2px 0}#npanel .nr span{width:14px;color:#999}#npanel .nr input{flex:1;min-width:0;background:#545454;border:0;border-radius:3px;padding:3px 6px;color:inherit;font:inherit;text-align:center}
 body.sp3d .tDraw:not([data-tool=brush]):not([data-tool=eraser]):not([data-tool=line]),body.sp3d #drawFill,body.sp3d #drawSmooth{display:none!important}
+body:not([data-mode=sculpt]) #sculptOpts{display:none!important}body[data-mode=sculpt] .tObj{display:none!important}
+#sculptOpts{display:inline-flex;gap:5px;align-items:center}#sculptOpts input{width:54px}
+.sculptcur{position:fixed;z-index:40;border:1.5px solid rgba(255,255,255,.85);border-radius:50%;pointer-events:none;box-shadow:0 0 0 1px rgba(0,0,0,.4)}
+.modc{background:#303030;border-radius:4px;margin:6px 4px;padding:6px 8px}.modc .mh{display:flex;align-items:center;gap:6px;font-weight:600;margin-bottom:6px}.modc .mh span{flex:1}.modc .mh button{padding:2px 7px;font-size:12px}
+.modc .row,.matp .row{display:flex;align-items:center;gap:6px;margin:3px 0}.modc label,.matp label{min-width:90px;color:#aaa;font-size:12px}.modc input[type=number]{width:70px}.matp input[type=range]{flex:1}
+.axb button{padding:2px 9px}.addmod{margin:6px 4px;display:flex;gap:6px}.addmod select{flex:1}.matp{padding:6px 8px}
 </style>
 </head>
 <body>
@@ -209,9 +215,9 @@ body.sp3d .tDraw:not([data-tool=brush]):not([data-tool=eraser]):not([data-tool=l
     <button id="toolAdd" class="tObj" data-i18n-title="tool.add" data-i18n-aria="tool.add"><svg class="i" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
   </nav>
   <section id="stage"><canvas id="cv" class="only2d" data-i18n-aria="stage"></canvas><canvas id="cv3" class="only3d" data-i18n-aria="stage"></canvas>
-    <div id="vpHdr"><select id="modeSel" aria-label="Mode"><option value="object" data-i18n="modeObj">Object Mode</option><option value="edit" data-i18n="modeEdit">Edit Mode</option><option value="draw" data-i18n="modeDrawM">Draw Mode</option></select><span id="modeLbl" hidden></span><span class="selm only3d" role="group" aria-label="Select mode"><button id="selV" aria-pressed="true" data-i18n-title="selV">◦ <span data-i18n="selVs">Vertex</span></button><button id="selE" aria-pressed="false" data-i18n-title="selE">⟋ <span data-i18n="selEs">Edge</span></button><button id="selF" aria-pressed="false" data-i18n-title="selF">▰ <span data-i18n="selFs">Face</span></button></span>
+    <div id="vpHdr"><select id="modeSel" aria-label="Mode"><option value="object" data-i18n="modeObj">Object Mode</option><option value="edit" data-i18n="modeEdit">Edit Mode</option><option value="sculpt" data-i18n="modeSculpt">Sculpt Mode</option><option value="draw" data-i18n="modeDrawM">Draw Mode</option></select><span id="modeLbl" hidden></span><span class="selm only3d" role="group" aria-label="Select mode"><button id="selV" aria-pressed="true" data-i18n-title="selV">◦ <span data-i18n="selVs">Vertex</span></button><button id="selE" aria-pressed="false" data-i18n-title="selE">⟋ <span data-i18n="selEs">Edge</span></button><button id="selF" aria-pressed="false" data-i18n-title="selF">▰ <span data-i18n="selFs">Face</span></button></span>
       <span id="drawOpts" hidden><label for="drawColor" data-i18n="drawColor">Colour</label><input type="color" id="drawColor" value="#ffa028"><label for="drawW" data-i18n="drawSize">Size</label><input type="number" id="drawW" min="1" max="80" value="6"><button id="drawFill" aria-pressed="false" data-i18n="drawFill">Fill</button><button id="drawSmooth" aria-pressed="true" data-i18n="drawSmooth">Smooth</button><button id="newLayer" data-i18n="newLayer">+ New drawing</button></span>
-      <span id="vpHint"></span><span class="sp"></span>
+      <span id="sculptOpts"><select id="scBrush" aria-label="Brush"><option value="draw" data-i18n="sc.draw">Draw</option><option value="smooth" data-i18n="sc.smooth">Smooth</option><option value="grab" data-i18n="sc.grab">Grab</option><option value="inflate" data-i18n="sc.inflate">Inflate</option><option value="flatten" data-i18n="sc.flatten">Flatten</option></select><label for="scRad" data-i18n="sc.radius">Radius</label><input type="number" id="scRad" min="5" max="400" value="50"><label for="scStr" data-i18n="sc.strength">Strength</label><input type="number" id="scStr" min="0.05" max="1" step="0.05" value="0.5"></span><span id="vpHint"></span><span class="sp"></span>
       <div class="zoom only3d"><button id="vFront" data-i18n="vFront">Front</button><button id="vRight" data-i18n="vRight">Right</button><button id="vTop" data-i18n="vTop">Top</button><button id="vCam" aria-pressed="false" data-i18n="vCam">Camera</button><button id="vHome" data-i18n-title="mFit" data-i18n-aria="mFit"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
       <div class="zoom only2d"><button id="zOut" data-i18n-title="zOut" data-i18n-aria="zOut">−</button><button id="zFit" data-i18n-title="zFit" data-i18n-aria="zFit"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button id="zIn" data-i18n-title="zIn" data-i18n-aria="zIn">+</button></div>
     </div></section>
@@ -256,6 +262,8 @@ body.sp3d .tDraw:not([data-tool=brush]):not([data-tool=eraser]):not([data-tool=l
       <div class="pwrap">
         <div class="ptabs" role="tablist">
           <button id="tabObj" role="tab" aria-selected="true" data-i18n-title="tabObj" data-i18n-aria="tabObj"><svg class="i" viewBox="0 0 24 24"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12 4 7.5"/></svg></button>
+          <button id="tabMod" class="only3d" role="tab" aria-selected="false" data-i18n-title="tabMod" data-i18n-aria="tabMod"><svg class="i" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.2L4 16.8 7.2 20l5.3-5.3a4 4 0 0 0 5.2-5.4l-2.4 2.4-2.6-.6-.6-2.6z"/></svg></button>
+          <button id="tabMat" class="only3d" role="tab" aria-selected="false" data-i18n-title="tabMat" data-i18n-aria="tabMat"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M6.5 9.5a6 6 0 0 1 5-4"/></svg></button>
           <button id="tabScene" role="tab" aria-selected="false" data-i18n-title="tabScene" data-i18n-aria="tabScene"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="13" r="3"/><path d="M3 8h3l2-3h8l2 3h3v11H3z"/></svg></button>
         </div>
         <div class="pbody">
@@ -297,6 +305,8 @@ body.sp3d .tDraw:not([data-tool=brush]):not([data-tool=eraser]):not([data-tool=l
             <div class="row"><select id="ease" data-i18n-aria="inb"></select></div>
             <p class="note" data-i18n="inbNote">AI in-betweening comes in a later update.</p></div></details>
           </div>
+          <div id="paneMod" hidden></div>
+          <div id="paneMat" hidden></div>
           <div id="paneScene" hidden style="display:grid;gap:4px">
           <details open><summary data-i18n="scene">Scene</summary><div class="db">
       <div class="row"><label for="fps" data-i18n="speed">Speed</label><input type="number" id="fps" min="1" max="60"> <span class="note" data-i18n="fps">fps</span></div>

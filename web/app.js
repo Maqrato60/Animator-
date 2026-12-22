@@ -717,10 +717,21 @@ function bkeys(e) {
     e.preventDefault(); return true;
   }
   if (m && is3() && v3?.editing && v3.key(e)) return true;
+  if (m && is3() && emode === 'object' && /^[0-3]$/.test(e.key) && isMesh3(curObj())) {   // Ctrl+0..3: Subdivision Surface levels, like Blender
+    const o = curObj(), ss = (o.mods || []).find(x => x.type === 'subsurf');
+    if (ss) { snapshot(); ss.levels = +e.key; changed(); } else addMod(o, 'subsurf', { levels: +e.key });
+    return true;
+  }
   if (m) return false;
   if (is3()) {
     if (k === 'tab' && !e.ctrlKey) { if (v3?.modal) return true; setMode(emode === 'edit' ? 'object' : 'edit'); return true; }
     if (k === 'n' && !e.ctrlKey && !e.altKey && !v3?.modal) { toggleN(); return true; }
+    if (emode === 'sculpt') {
+      const br = { x: 'draw', s: 'smooth', g: 'grab', i: 'inflate', t: 'flatten' }[k];
+      if (br && !e.altKey) { $('scBrush').value = br; return true; }
+      if (k === '[' || k === ']') { $('scRad').value = Math.max(5, Math.min(400, Math.round(+$('scRad').value * (k === ']' ? 1.2 : 1 / 1.2)))); return true; }
+      if (k === 'escape') { setMode('object'); return true; }
+    }
     if (emode === 'draw') {
       const tk = { b: 'brush', e: 'eraser', l: 'line' }[k];
       if (tk && !e.altKey) { setTool(tk); return true; }
@@ -1113,6 +1124,7 @@ const toUI = (p, v) => p === 'sx' || p === 'sy' || p === 'op' ? Math.round(v * 1
 const fromUI = (p, v) => p === 'sx' || p === 'sy' || p === 'op' ? v / 100 : v;
 function syncObjPanel() {
   if (nOn) renderN();
+  if (ptab === 'mod') renderModPane(); if (ptab === 'mat') renderMatPane();
   const o = curObj();
   $('objPanel').hidden = !o; $('charPanel').hidden = !!o || P.charGone || is3(); $('inbPanel').hidden = !!o || P.charGone || is3();
   let en = $('emptyNote'); if (!en) { en = document.createElement('p'); en.id = 'emptyNote'; en.className = 'note'; en.style.padding = '8px'; $('paneObj').prepend(en); }
@@ -1644,7 +1656,7 @@ const editable = o => o && (o.kind === 'sketch' || o.kind === 'path');
 // Blender: the modes you can pick depend on the active object
 const isMesh3 = o => o && o.d3 && (window.View3D?.MESH_KINDS || []).includes(o.kind);
 function modesFor(o) {
-  if (is3()) return isMesh3(o) ? ['object', 'edit'] : o?.kind === 'gp3' ? ['object', 'draw'] : o ? ['object'] : ['object', 'draw'];
+  if (is3()) return isMesh3(o) ? ['object', 'edit', 'sculpt'] : o?.kind === 'gp3' ? ['object', 'draw'] : o ? ['object'] : ['object', 'draw'];
   if (editable(o)) return ['object', 'edit', 'draw'];
   return o ? ['object'] : ['object', 'draw'];
 }
@@ -1656,6 +1668,8 @@ function refreshModes() {
 function setMode(m) {
   if (is3() && m === 'draw' && v3) { if (curObj()?.kind !== 'gp3') add3('gp3'); if (!v3.setDraw(true)) m = 'object'; }
   if (is3() && m !== 'draw' && v3?.drawing) v3.setDraw(false);
+  if (m === 'sculpt' && (!is3() || !v3?.setSculpt(true))) { toast(t('editNeedsMesh')); m = 'object'; }
+  if (m !== 'sculpt' && v3?.sculpting) v3.setSculpt(false);
   if (is3()) { const on = m === 'edit' && !!v3?.setEdit(true); if (m === 'edit' && !on) { toast(t('editNeedsMesh')); m = 'object'; } if (m !== 'edit' && v3?.editing) v3.setEdit(false); }
   else if (m === 'edit' && !editable(curObj())) { toast(t('editNeedsDrawing')); m = 'object'; }
   emode = m; sketch = null; editPt = null; eraseCur = null;
@@ -1670,7 +1684,7 @@ function setTool(tl) {
   $('drawOpts').hidden = emode !== 'draw';
   $('vpHint').textContent = emode === 'draw' ? t('hint.' + tl) : emode === 'edit' ? t('hint.points') : '';
   cv.style.cursor = emode === 'draw' ? (tl === 'fill' ? 'cell' : tl === 'eraser' ? 'none' : 'crosshair') : '';
-  if (is3()) { v3?.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tl] || 'translate'); $('vpHint').textContent = t(emode === 'edit' ? 'hint.mesh' : emode === 'draw' ? 'hint.' + tl : 'hint3d'); }
+  if (is3()) { v3?.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tl] || 'translate'); $('vpHint').textContent = t(emode === 'edit' ? 'hint.mesh' : emode === 'draw' ? 'hint.' + tl : emode === 'sculpt' ? 'hint.sculpt' : 'hint3d'); }
   if (P) fit();
 }
 window.I18N?.onChange(() => { setTool(tool); if (chatEl() && !chatEl().hidden) renderChat(); });
@@ -1943,6 +1957,7 @@ const MENUS = {
     { l: t('mHideAll'), k: 'Alt H', a: () => { snapshot(); P.objects.forEach(x => x.hidden = false); P.charHidden = !!P.charGone; changed(); } },
     '-', { l: t('mKey'), k: 'I', off: none, a: () => { if (o) { snapshot(); OB().keyAll(o, frame); changed(); } else $('addKey').click(); } },
     { l: t('clearAnim'), off: !o, a: () => $('oClear').click() },
+    ...(isMesh3(o) ? ['-', { l: t('shadeSmooth'), a: () => { snapshot(); o.smooth = true; changed(); } }, { l: t('shadeFlat'), a: () => { snapshot(); o.smooth = false; changed(); } }] : []),
     { l: t('mParentNone'), off: !o || !o.parent, a: () => { $('oParent').value = ''; $('oParent').dispatchEvent(new Event('change')); } },
     '-', { l: t('objUp'), off: !o, a: () => $('objUp').click() }, { l: t('objDown'), off: !o, a: () => $('objDown').click() }]; },
   mView: () => [
@@ -1963,8 +1978,77 @@ function setWs(anim) {
 }
 $('wsLayout').onclick = () => setWs(false); $('wsAnim').onclick = () => setWs(true);
 // properties editor tabs
-function setTab(scene) { $('paneObj').hidden = scene; $('paneScene').hidden = !scene; $('tabObj').setAttribute('aria-selected', !scene); $('tabScene').setAttribute('aria-selected', scene); }
-$('tabObj').onclick = () => setTab(false); $('tabScene').onclick = () => setTab(true);
+// ---- Properties: Modifiers and Material tabs (3D meshes), like Blender ----
+var ptab = 'obj';
+function setTab(w) {
+  if (w === true) w = 'scene'; if (w === false) w = 'obj'; ptab = w;
+  for (const [id, k] of [['paneObj', 'obj'], ['paneScene', 'scene'], ['paneMod', 'mod'], ['paneMat', 'mat']]) $(id).hidden = k !== w;
+  for (const [id, k] of [['tabObj', 'obj'], ['tabScene', 'scene'], ['tabMod', 'mod'], ['tabMat', 'mat']]) $(id).setAttribute('aria-selected', k === w);
+  renderModPane(); renderMatPane();
+}
+$('tabObj').onclick = () => setTab('obj'); $('tabScene').onclick = () => setTab('scene');
+$('tabMod').onclick = () => setTab('mod'); $('tabMat').onclick = () => setTab('mat');
+const MODS = ['subsurf', 'mirror', 'array'];
+function renderModPane() {
+  const el = $('paneMod'); if (el.hidden || (el.contains(document.activeElement) && document.activeElement.matches('input,select'))) return;
+  const o = curObj();
+  if (!isMesh3(o)) { el.innerHTML = `<p class="note" style="padding:8px">${esc(t('modNeedsMesh'))}</p>`; return; }
+  const ms = o.mods || [];
+  el.innerHTML = `<div class="addmod"><select id="modAdd"><option value="">${esc(t('modAdd'))}</option>${MODS.map(m => `<option value="${m}">${esc(t('mod.' + m))}</option>`).join('')}</select></div>` +
+    ms.map((m, i) => `<div class="modc" data-i="${i}"><div class="mh"><span>${esc(t('mod.' + m.type))}</span>
+      <button data-a="show" aria-pressed="${m.show !== false}" title="${esc(t('modShow'))}">👁</button><button data-a="up" title="${esc(t('objUp'))}"${i ? '' : ' disabled'}>↑</button>
+      <button data-a="apply">${esc(t('modApply'))}</button><button data-a="del" title="${esc(t('opDelete'))}">✕</button></div>` +
+      (m.type === 'subsurf' ? `<div class="row"><label>${esc(t('modLevels'))}</label><input type="number" min="0" max="3" data-f="levels" value="${m.levels ?? 1}"></div>` : '') +
+      (m.type === 'mirror' ? `<div class="row axb"><label>${esc(t('modAxis'))}</label>${['x', 'y', 'z'].map(a => `<button data-a="axis" data-v="${a}" aria-pressed="${(m.axis || 'x') === a}">${a.toUpperCase()}</button>`).join('')}</div>` : '') +
+      (m.type === 'array' ? `<div class="row"><label>${esc(t('modCount'))}</label><input type="number" min="1" max="50" data-f="count" value="${m.count ?? 2}"></div>
+        <div class="row"><label>${esc(t('modOffset'))}</label>${['ox', 'oy', 'oz'].map((k, j) => `<input type="number" step="0.1" data-f="${k}" value="${m[k] ?? (j ? 0 : 1)}" style="width:52px" aria-label="${k}">`).join('')}</div>` : '') + '</div>').join('');
+  $('modAdd').onchange = e => { if (!e.target.value) return; addMod(o, e.target.value); };
+}
+function addMod(o, type, extra = {}) {
+  snapshot(); o.mods = o.mods || [];
+  o.mods.push(Object.assign(type === 'subsurf' ? { type, levels: 1 } : type === 'mirror' ? { type, axis: 'x' } : { type, count: 2, ox: 1, oy: 0, oz: 0 }, extra));
+  changed(); renderModPane();
+}
+$('paneMod').addEventListener('click', e => {
+  const b = e.target.closest('button[data-a]'), c = e.target.closest('.modc'), o = curObj(); if (!b || !c || !o?.mods) return;
+  const i = +c.dataset.i, m = o.mods[i]; snapshot();
+  if (b.dataset.a === 'show') m.show = m.show === false;
+  if (b.dataset.a === 'del') o.mods.splice(i, 1);
+  if (b.dataset.a === 'up' && i) [o.mods[i - 1], o.mods[i]] = [o.mods[i], o.mods[i - 1]];
+  if (b.dataset.a === 'axis') m.axis = b.dataset.v;
+  if (b.dataset.a === 'apply') {   // only the first modifier can be applied, like Blender (others keep working on top)
+    const base = window.View3D.meshOf(o), before = o.mods.slice(0, i);
+    if (before.length) { toast(t('modApplyFirst')); undoS.pop(); return; }
+    const r = window.View3D.applyMods(base, [{ ...m, show: true }]);
+    o.mesh = { v: r.v.map(p => p.map(x => +x.toFixed(5))), f: r.f, e: r.e || [] }; o.mv = (o.mv || 0) + 1; o.mods.splice(i, 1);
+  }
+  changed(); renderModPane();
+});
+$('paneMod').addEventListener('change', e => {
+  const f = e.target.dataset.f, c = e.target.closest('.modc'), o = curObj(); if (!f || !c || !o?.mods) return;
+  snapshot(); const m = o.mods[+c.dataset.i], v = +e.target.value;
+  m[f] = f === 'levels' ? Math.max(0, Math.min(3, Math.round(v))) : f === 'count' ? Math.max(1, Math.min(50, Math.round(v))) : v;
+  e.target.blur(); changed(); renderModPane();
+});
+function renderMatPane() {
+  const el = $('paneMat'); if (el.hidden || (el.contains(document.activeElement) && document.activeElement.matches('input,select'))) return;
+  const o = curObj();
+  if (!o || !o.d3 || !isMesh3(o)) { el.innerHTML = `<p class="note" style="padding:8px">${esc(t('modNeedsMesh'))}</p>`; return; }
+  const M = o.mat || {};
+  const sl = (k, lbl, max, v) => `<div class="row"><label>${esc(t(lbl))}</label><input type="range" min="0" max="${max}" step="0.01" data-m="${k}" value="${v}"><span class="note" style="width:34px">${(+v).toFixed(2)}</span></div>`;
+  el.innerHTML = `<div class="matp"><div class="row"><label>${esc(t('matBase'))}</label><input type="color" id="matColor" value="${o.color}"></div>
+    ${sl('metal', 'matMetal', 1, M.metal ?? 0)}${sl('rough', 'matRough', 1, M.rough ?? 0.5)}${sl('emit', 'matEmit', 10, M.emit ?? 0)}
+    <div class="row"><label>${esc(t('matShade'))}</label><button id="shFlat" aria-pressed="${!o.smooth}">${esc(t('shadeFlat'))}</button><button id="shSmooth" aria-pressed="${!!o.smooth}">${esc(t('shadeSmooth'))}</button></div></div>`;
+  $('matColor').onchange = e => { snapshot(); o.color = e.target.value; changed(); };
+  el.querySelectorAll('input[data-m]').forEach(r => {
+    r.onpointerdown = () => snapshot();
+    r.oninput = e => { o.mat = o.mat || {}; o.mat[e.target.dataset.m] = +e.target.value; e.target.nextElementSibling.textContent = (+e.target.value).toFixed(2); v3?.render(); };
+    r.onchange = () => { r.blur(); changed(); };
+  });
+  $('shFlat').onclick = () => { snapshot(); o.smooth = false; changed(); renderMatPane(); };
+  $('shSmooth').onclick = () => { snapshot(); o.smooth = true; changed(); renderMatPane(); };
+}
+
 // right click on the stage: the object menu, like Blender's context menu
 cv.addEventListener('contextmenu', e => {
   if (modal || sketch) { e.preventDefault(); return; }
@@ -2017,12 +2101,14 @@ function syncSpace() {
     snapshot: () => snapshot(), changed: quick => { if (quick) { syncObjPanel(); renderTimeline(); } else changed(); },
     undo: () => { if (undoS.length) { P = fixProject(JSON.parse(undoS.pop())); changed(true); } },
     brush: () => ({ tool, color: $('drawColor').value, size: brushW() }),
+    sculptBrush: () => ({ brush: $('scBrush').value, radius: Math.max(5, +$('scRad').value || 50), strength: Math.max(0.05, Math.min(1, +$('scStr').value || 0.5)) }),
     dropSnapshot: () => { undoS.pop(); },
     editMenu: (x, y) => openMenu(x, y, editMenu3()),
     hint: m => { $('vpHint').textContent = m ? t('modal.' + m.type) + (m.axis ? ' · ' + m.axis : '') + ' — ' + t(['loopcut', 'bevel', 'inset'].includes(m.type) ? 'modal.keys2' : 'modal.keys') : t(emode === 'edit' ? 'hint.mesh' : 'hint3d'); },
     selMode: n => syncSelMode(n)
   });
-  setMode(on ? (emode === 'edit' && v3?.editing ? 'edit' : 'object') : emode);
+  if (!on && (ptab === 'mod' || ptab === 'mat')) setTab('obj');
+  setMode(on ? (emode === 'edit' && v3?.editing ? 'edit' : emode === 'sculpt' && v3?.sculpting ? 'sculpt' : 'object') : emode);
   fit();
 }
 function syncSelMode(n) { ['selV', 'selE', 'selF'].forEach((id, i) => $(id).setAttribute('aria-pressed', i + 1 === n)); }
