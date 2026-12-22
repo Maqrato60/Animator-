@@ -723,11 +723,15 @@ function bkeys(e) {
     if (ss) { snapshot(); ss.levels = +e.key; changed(); } else addMod(o, 'subsurf', { levels: +e.key });
     return true;
   }
+  if (m && is3() && emode === 'object' && !v3?.modal && !e.shiftKey && k === 'p') { parentMenu3(); return true; }
+  if (m && is3() && emode === 'object' && !v3?.modal && !e.shiftKey && k === 'a') { applyMenu3(); return true; }
   if (m) return false;
   if (is3()) {
     if (k === 'tab' && !e.ctrlKey) { if (v3?.modal) return true; setMode(emode === 'edit' ? 'object' : 'edit'); return true; }
     if (k === 'n' && !e.ctrlKey && !e.altKey && !v3?.modal) { toggleN(); return true; }
     if (k === 'z' && !e.altKey && !e.shiftKey && !v3?.modal && emode !== 'sculpt') { shadingMenu(); return true; }
+    if (emode === 'object' && !v3?.modal && e.altKey && k === 'p') { if (curObj()?.parent) { $('oParent').value = ''; $('oParent').dispatchEvent(new Event('change')); } return true; }
+    if (emode === 'edit' && !v3?.modal && !e.ctrlKey && !e.altKey && k === 'p') { separate3(); return true; }
     if (emode === 'sculpt') {
       const br = { x: 'draw', s: 'smooth', g: 'grab', i: 'inflate', t: 'flatten' }[k];
       if (br && !e.altKey) { $('scBrush').value = br; return true; }
@@ -1076,7 +1080,7 @@ const objName = o => o.name && o.name !== o.kind ? o.name : (o.kind === 'text' ?
 function renderLayers() {
   const el = $('layers'); if (!el) return;
   const L = vis();
-  const rows = [...L].reverse().map(o => `<div class="lay${o.figPart ? ' in' : ''}${o.id === selObj ? ' on' : ''}${o.hidden ? ' off' : ''}" role="option" aria-selected="${o.id === selObj}" data-id="${o.id}">${o.kind === 'thing' && o.emoji ? `<i class="sw emo1">${esc(o.emoji)}</i>` : `<i class="sw" style="background:${esc(o.color)}"></i>`}<span>${esc(objName(o))}</span><button data-eye="${o.id}" aria-label="${t('hide')}">${o.hidden ? EYE_OFF : EYE}</button></div>`);
+  const rows = [...L].reverse().map(o => o.figPart && !figOpen.has(o.parent) && o.id !== selObj ? '' : `<div class="lay${o.figPart ? ' in' : ''}${o.id === selObj ? ' on' : ''}${o.hidden ? ' off' : ''}" role="option" aria-selected="${o.id === selObj}" data-id="${o.id}">${o.kind === 'thing' && o.emoji ? `<i class="sw emo1">${esc(o.emoji)}</i>` : `<i class="sw" style="background:${esc(o.color)}"></i>`}${o.fig ? `<button class="tw2" data-fo="${o.id}" aria-expanded="${figOpen.has(o.id)}">${figOpen.has(o.id) ? '▾' : '▸'}</button>` : ''}<span>${esc(objName(o))}</span><button data-eye="${o.id}" aria-label="${t('hide')}">${o.hidden ? EYE_OFF : EYE}</button></div>`);
   const ch = `<div class="lay${!selObj ? ' on' : ''}${P.charHidden ? ' off' : ''}" role="option" aria-selected="${!selObj}" data-id=""><i class="sw" style="background:#1f7a8c"></i><span>${t('character')}</span><button data-eye="" aria-label="${t('hide')}">${P.charHidden ? EYE_OFF : EYE}</button></div>`;
   // the character sits between the objects behind it and those in front
   const front = rows.filter((_, i) => is3() || L[L.length - 1 - i].z >= 0), back = rows.filter((_, i) => !is3() && L[L.length - 1 - i].z < 0);
@@ -1087,9 +1091,10 @@ function renderLayers() {
   const o = curObj(), i = o ? P.objects.indexOf(o) : -1;
   $('objUp').disabled = !o || i === P.objects.length - 1; $('objDown').disabled = !o || i === 0; $('objDel').disabled = !o; $('objDup').disabled = !o;
 }
-var collShut = false;
+var collShut = false; const figOpen = new Set();
 $('layers').addEventListener('click', e => {
   if (e.target.closest('.tw')) { collShut = !collShut; renderLayers(); return; }
+  const fo = e.target.closest('[data-fo]'); if (fo) { const id = fo.dataset.fo; figOpen.has(id) ? figOpen.delete(id) : figOpen.add(id); renderLayers(); return; }
   if (e.target.closest('[data-colleye]')) { snapshot(); const L = vis(), hid = L.every(o => o.hidden); L.forEach(o => o.hidden = !hid); changed(); return; }
   const eye = e.target.closest('button[data-eye]');
   if (eye) { snapshot(); const id = eye.dataset.eye; if (!id) P.charHidden = !P.charHidden; else { const o = P.objects.find(x => x.id === id); o.hidden = !o.hidden; } changed(); return; }
@@ -1151,7 +1156,7 @@ function syncObjPanel() {
   $('oFront').setAttribute('aria-pressed', o.z >= 0); $('oFront').textContent = o.z >= 0 ? t('front') : t('behind');
   $('oTextRow').hidden = o.kind !== 'text' && o.kind !== 'thing'; if ((o.kind === 'text' || o.kind === 'thing') && document.activeElement !== $('oText')) $('oText').value = o.text || '';
   $('oImgRow').hidden = o.kind !== 'image';
-  const bad = OB().descendants(o), opts = [['', t('parentNone')], ...PARENT_BONES.map(b => ['bone:' + b, t('character') + ': ' + t('att.' + b)]), ...objs2().filter(x => !bad.has(x.id)).map(x => [x.id, objName(x)])];
+  const bad = OB().descendants(o), opts = [['', t('parentNone')], ...(is3() ? [] : PARENT_BONES.map(b => ['bone:' + b, t('character') + ': ' + t('att.' + b)])), ...vis().filter(x => !bad.has(x.id)).map(x => [x.id, objName(x)])];
   syncProps3(o);
   $('oParent').innerHTML = opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join(''); $('oParent').value = o.parent || '';
 }
@@ -1175,7 +1180,9 @@ $('oColor').addEventListener('focus', () => snapshot());
 $('oFront').onclick = () => { const o = curObj(); if (!o) return; snapshot(); o.z = o.z >= 0 ? -1 : 1; changed(); };
 const PARENT_BONES = ['foreR', 'foreL', 'head', 'spine', 'hips', 'footR', 'footL'];
 $('oParent').addEventListener('change', e => {
-  const o = curObj(); if (!o) return; snapshot(); OB().setParent(o, e.target.value, frame);
+  const o = curObj(); if (!o) return; snapshot();
+  if (o.d3) { v3?.reparent(o, e.target.value || null); changed(); return; }
+  OB().setParent(o, e.target.value, frame);
   if (e.target.value.startsWith('bone:')) { o.base.x = 0; o.base.y = 0; delete o.tracks.x; delete o.tracks.y; }   // held in the hand / on the head
   changed();
 });
@@ -2082,6 +2089,7 @@ const MENUS = {
     '-', { l: t('mKey'), k: 'I', off: none, a: () => { if (o) { snapshot(); OB().keyAll(o, frame); changed(); } else $('addKey').click(); } },
     { l: t('clearAnim'), off: !o, a: () => $('oClear').click() },
     ...(isMesh3(o) ? ['-', { l: t('shadeSmooth'), a: () => { snapshot(); o.smooth = true; changed(); } }, { l: t('shadeFlat'), a: () => { snapshot(); o.smooth = false; changed(); } }] : []),
+    ...(o?.d3 ? [{ l: t('mParentTo'), k: 'Ctrl P', a: parentMenu3 }] : []), ...(isMesh3(o) ? [{ l: t('mApply'), k: 'Ctrl A', a: applyMenu3 }] : []),
     { l: t('mParentNone'), off: !o || !o.parent, a: () => { $('oParent').value = ''; $('oParent').dispatchEvent(new Event('change')); } },
     '-', { l: t('objUp'), off: !o, a: () => $('objUp').click() }, { l: t('objDown'), off: !o, a: () => $('objDown').click() }]; },
   mView: () => [
@@ -2112,7 +2120,7 @@ function setTab(w) {
 }
 $('tabObj').onclick = () => setTab('obj'); $('tabScene').onclick = () => setTab('scene');
 $('tabMod').onclick = () => setTab('mod'); $('tabMat').onclick = () => setTab('mat');
-const MODS = ['subsurf', 'mirror', 'array'];
+const MODS = ['subsurf', 'mirror', 'array', 'solidify', 'bevel'];
 function renderModPane() {
   const el = $('paneMod'); if (el.hidden || (el.contains(document.activeElement) && document.activeElement.matches('input,select'))) return;
   const o = curObj();
@@ -2124,13 +2132,15 @@ function renderModPane() {
       <button data-a="apply">${esc(t('modApply'))}</button><button data-a="del" title="${esc(t('opDelete'))}">✕</button></div>` +
       (m.type === 'subsurf' ? `<div class="row"><label>${esc(t('modLevels'))}</label><input type="number" min="0" max="3" data-f="levels" value="${m.levels ?? 1}"></div>` : '') +
       (m.type === 'mirror' ? `<div class="row axb"><label>${esc(t('modAxis'))}</label>${['x', 'y', 'z'].map(a => `<button data-a="axis" data-v="${a}" aria-pressed="${(m.axis || 'x') === a}">${a.toUpperCase()}</button>`).join('')}</div>` : '') +
+      (m.type === 'solidify' ? `<div class="row"><label>${esc(t('modThick'))}</label><input type="number" step="0.01" min="-10" max="10" data-f="th" value="${m.th ?? 0.1}"></div>` : '') +
+      (m.type === 'bevel' ? `<div class="row"><label>${esc(t('modAmount'))}</label><input type="number" step="0.01" min="0.001" max="5" data-f="w" value="${m.w ?? 0.1}"></div><div class="row"><label>${esc(t('modAngle'))}</label><input type="number" step="1" min="0" max="180" data-f="limit" value="${m.limit ?? 30}"></div>` : '') +
       (m.type === 'array' ? `<div class="row"><label>${esc(t('modCount'))}</label><input type="number" min="1" max="50" data-f="count" value="${m.count ?? 2}"></div>
         <div class="row"><label>${esc(t('modOffset'))}</label>${['ox', 'oy', 'oz'].map((k, j) => `<input type="number" step="0.1" data-f="${k}" value="${m[k] ?? (j ? 0 : 1)}" style="width:52px" aria-label="${k}">`).join('')}</div>` : '') + '</div>').join('');
   $('modAdd').onchange = e => { if (!e.target.value) return; addMod(o, e.target.value); };
 }
 function addMod(o, type, extra = {}) {
   snapshot(); o.mods = o.mods || [];
-  o.mods.push(Object.assign(type === 'subsurf' ? { type, levels: 1 } : type === 'mirror' ? { type, axis: 'x' } : { type, count: 2, ox: 1, oy: 0, oz: 0 }, extra));
+  o.mods.push(Object.assign(type === 'subsurf' ? { type, levels: 1 } : type === 'mirror' ? { type, axis: 'x' } : type === 'solidify' ? { type, th: 0.1 } : type === 'bevel' ? { type, w: 0.1, limit: 30 } : { type, count: 2, ox: 1, oy: 0, oz: 0 }, extra));
   changed(); renderModPane();
 }
 $('paneMod').addEventListener('click', e => {
@@ -2184,13 +2194,37 @@ cv.addEventListener('contextmenu', e => {
 
 // ---- 3D: a second space next to 2D, like Blender's 2D Animation and General workspaces ----
 const ICON3 = { cube: '■', sphere: '●', cylinder: '▮', cone: '▲', torus: '◯', plane: '▭', ico: '⬢', camera: '🎥', light: '💡' };
+function separate3() {
+  const o = curObj(), m = v3?.separate(); if (!m) { toast(t('sepNone')); return; }
+  const c = clone(o); c.id = OB().make(o.kind).id; c.mesh = m; c.mv = (o.mv || 0) + 1; c.name = (o.name && o.name !== o.kind ? o.name : t('kind.' + o.kind)) + '.001';
+  P.objects.splice(P.objects.indexOf(o) + 1, 0, c); changed(); toast(t('sepDone'));
+}
+function parentMenu3() {   // Ctrl+P: set parent (keeps the object where it is)
+  const o = curObj(); if (!o?.d3) return;
+  const bad = OB().descendants(o), list = vis().filter(x => !bad.has(x.id));
+  openMenu(scrMouse.x || 300, scrMouse.y || 300, [{ h: t('mParentTo') }, ...list.map(x => ({ l: objName(x), a: () => { $('oParent').value = x.id; $('oParent').dispatchEvent(new Event('change')); } })), ...(o.parent ? ['-', { l: t('mParentNone'), k: 'Alt P', a: () => { $('oParent').value = ''; $('oParent').dispatchEvent(new Event('change')); } }] : [])]);
+}
+function applyMenu3() {    // Ctrl+A: bake rotation and scale (or everything) into the mesh, like Blender's Apply
+  const o = curObj(); if (!isMesh3(o)) return;
+  const go = all => () => {
+    const T = window.THREE, s = OB().stateAt(o, frame), D = Math.PI / 180;
+    const M = new T.Matrix4().compose(new T.Vector3(all ? s.x : 0, all ? s.y : 0, all ? s.z : 0), new T.Quaternion().setFromEuler(new T.Euler(s.rx * D, s.ry * D, s.rz * D, 'ZYX')), new T.Vector3(s.sx, s.sy, s.sz));
+    snapshot(); const m = JSON.parse(JSON.stringify(window.View3D.meshOf(o)));
+    m.v = m.v.map(p => { const q = new T.Vector3(...p).applyMatrix4(M); return [q.x, q.y, q.z].map(x => Math.round(x * 1e5) / 1e5); });
+    if (M.determinant() < 0) m.f = m.f.map(f => f.slice().reverse());
+    o.mesh = m; o.mv = (o.mv || 0) + 1;
+    for (const p of ['rx', 'ry', 'rz', 'sx', 'sy', 'sz', ...(all ? ['x', 'y', 'z'] : [])]) { delete o.tracks[p]; o.base[p] = p[0] === 's' ? 1 : 0; }
+    changed(true); toast(t('applied'));
+  };
+  openMenu(scrMouse.x || 300, scrMouse.y || 300, [{ h: t('mApply') }, { l: t('applyRS'), a: go(false) }, { l: t('applyAll'), a: go(true) }]);
+}
 function editMenu3() {   // right click in Edit Mode, like Blender's context menu
   const go = f => () => f();
   return [{ h: t('mEditMesh') },
     { l: t('opSubdivide'), a: go(() => v3.subdivide()) }, { l: t('opExtrude'), k: 'E', a: go(() => v3.extrude()) },
     { l: t('modal.inset'), k: 'I', a: go(() => v3.startTool2('inset')) }, { l: t('modal.bevel'), k: 'Ctrl+B', a: go(() => v3.startTool2('bevel')) },
     { l: t('modal.loopcut'), k: 'Ctrl+R', a: go(() => v3.startTool2('loopcut')) }, '-',
-    { l: t('opFace'), k: 'F', a: go(() => v3.face()) }, { l: t('opMerge'), k: 'M', a: go(() => v3.merge()) }, { l: t('opDelete'), k: 'X', a: go(() => v3.del()) }];
+    { l: t('opFace'), k: 'F', a: go(() => v3.face()) }, { l: t('opMerge'), k: 'M', a: go(() => v3.merge()) }, { l: t('opSeparate'), k: 'P', a: go(separate3) }, { l: t('opDelete'), k: 'X', a: go(() => v3.del()) }];
 }
 function addItems3() {
   const k = kind => ({ l: t('kind.' + kind), ic: ICON3[kind], a: () => add3(kind) });
@@ -2228,6 +2262,7 @@ function syncSpace() {
     sculptBrush: () => ({ brush: $('scBrush').value, radius: Math.max(5, +$('scRad').value || 50), strength: Math.max(0.05, Math.min(1, +$('scStr').value || 0.5)) }),
     dropSnapshot: () => { undoS.pop(); },
     editMenu: (x, y) => openMenu(x, y, editMenu3()),
+    propChanged: on => { $('propBtn').setAttribute('aria-pressed', on); toast(t(on ? 'propOn' : 'propOff')); },
     hint: m => { $('vpHint').textContent = m ? t('modal.' + m.type) + (m.axis ? ' · ' + m.axis : '') + ' — ' + t(['loopcut', 'bevel', 'inset'].includes(m.type) ? 'modal.keys2' : 'modal.keys') : t(emode === 'edit' ? 'hint.mesh' : 'hint3d'); },
     selMode: n => syncSelMode(n)
   });
@@ -2304,6 +2339,7 @@ function nChange(e) {
   changed();
 }
 
+$('propBtn').onclick = () => { if (!v3) return; v3.prop = !v3.prop; $('propBtn').setAttribute('aria-pressed', v3.prop); toast(t(v3.prop ? 'propOn' : 'propOff')); };
 // ---- stage 5: viewport shading, F12 render, status bar, auto keying ----
 const SHADES = ['wire', 'solid', 'material', 'rendered'];
 function setShading(m) { if (!v3) return; v3.shading = m; for (const s of SHADES) $('sh_' + s).setAttribute('aria-pressed', s === m); }

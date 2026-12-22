@@ -142,6 +142,17 @@
     }
     return out;
   }
+  let BEVEL = null;
+  function solidify(m, th) {     // give a surface thickness: an inner shell plus a rim on open edges
+    const n = m.v.length, vn = m.v.map(() => [0, 0, 0]);
+    m.f.forEach(f => { const fn = faceNormal(m, f); f.forEach(i => { vn[i][0] += fn[0]; vn[i][1] += fn[1]; vn[i][2] += fn[2]; }); });
+    const v = m.v.map(p => p.slice());
+    m.v.forEach((p, i) => { const q = vn[i], l = Math.hypot(...q) || 1; v.push([p[0] - q[0] / l * th, p[1] - q[1] / l * th, p[2] - q[2] / l * th].map(x => Math.round(x * 1e5) / 1e5)); });
+    const f = m.f.map(x => x.slice()).concat(m.f.map(x => x.map(i => i + n).reverse()));
+    const cnt = new Map(); m.f.forEach(x => x.forEach((a, i) => { const b = x[(i + 1) % x.length], k = a < b ? a + '_' + b : b + '_' + a; cnt.set(k, (cnt.get(k) || 0) + 1); }));
+    m.f.forEach(x => x.forEach((a, i) => { const b = x[(i + 1) % x.length], k = a < b ? a + '_' + b : b + '_' + a; if (cnt.get(k) === 1) f.push([b, a, a + n, b + n]); }));
+    return { v, f, e: [] };
+  }
   function applyMods(m, mods) {
     let r = m;
     for (const md of mods || []) {
@@ -149,6 +160,8 @@
       if (md.type === 'subsurf') for (let i = 0; i < Math.max(0, Math.min(3, md.levels ?? 1)); i++) { if (r.f.reduce((s, f) => s + f.length, 0) > 60000) break; r = catmullClark(r); }
       if (md.type === 'mirror') r = mirrorMesh(r, md.axis || 'x');
       if (md.type === 'array') r = arrayMesh(r, md.count ?? 2, [md.ox ?? 1, md.oy ?? 0, md.oz ?? 0]);
+      if (md.type === 'solidify') r = solidify(r, md.th ?? 0.1);
+      if (md.type === 'bevel' && BEVEL && r.v.length < 5000) r = BEVEL(r, md.w ?? 0.1, md.limit ?? 30);
     }
     return r;
   }
@@ -265,7 +278,7 @@
       for (const o of objs) {
         seen.add(o.id);
         let e = nodes.get(o.id);
-        if (!e || e.sig !== sigOf(o)) { if (e) world.remove(e.node); e = { node: build(o), sig: sigOf(o) }; nodes.set(o.id, e); world.add(e.node); }
+        if (!e || e.sig !== sigOf(o)) { if (e) e.node.removeFromParent(); e = { node: build(o), sig: sigOf(o) }; nodes.set(o.id, e); world.add(e.node); }
         const n = e.node, s = window.AnimObjects.stateAt(o, frame);
         if (!(dragging && gizmo.object === n) && !(modal && modal.node === n)) {
           n.position.set(s.x, s.y, s.z); n.rotation.set(s.rx * D2R, s.ry * D2R, s.rz * D2R, 'ZYX');   // Blender's XYZ Euler = three's ZYX
@@ -282,7 +295,11 @@
         if (u.light) u.light.color.set(o.color);
         if (u.cam) { u.cam.userData.lens = o.lens || 50; }
       }
-      for (const [id, e] of nodes) if (!seen.has(id)) { world.remove(e.node); nodes.delete(id); }
+      for (const [id, e] of nodes) if (!seen.has(id)) { e.node.removeFromParent(); nodes.delete(id); }
+      for (const o of objs) {   // parenting (Ctrl+P): a child's values are relative to its parent, like Blender
+        const n = nodes.get(o.id).node, want = (o.parent && nodes.get(o.parent)?.node) || world;
+        if (n.parent !== want) { let p = want, loop = false; while (p) { if (p === n) loop = true; p = p.parent; } (loop ? world : want).add(n); }
+      }
       const sel = selId && nodes.get(selId);
       if (ed.on || modal || dr.on || sc.on) { if (gizmo.object) gizmo.detach(); }
       else if (sel && !sel.node.visible) gizmo.detach();
@@ -332,6 +349,17 @@
     }
     // a frame of the final animation (export): through the scene camera, no helpers
     const off = { r: null };
+    function reparent(o, pid) {   // keep the object where it is on screen (Blender's Keep Transform)
+      const n = nodeOf(o); if (!n) return; world.updateMatrixWorld(true); const wm = n.matrixWorld.clone();
+      if (pid) o.parent = pid; else delete o.parent;
+      sync(api.frame()); world.updateMatrixWorld(true);
+      const pn = n.parent || world, lm = pn.matrixWorld.clone().invert().multiply(wm);
+      const pos = new T.Vector3(), q = new T.Quaternion(), sc3 = new T.Vector3(); lm.decompose(pos, q, sc3);
+      const eu = new T.Euler().setFromQuaternion(q, 'ZYX'), O = window.AnimObjects, f = api.frame(), R = v => Math.round(v * 1000) / 1000;
+      const vals = { x: pos.x, y: pos.y, z: pos.z, rx: eu.x / D2R, ry: eu.y / D2R, rz: eu.z / D2R, sx: sc3.x, sy: sc3.y, sz: sc3.z };
+      for (const p in vals) O.setProp(o, p, f, R(vals[p]));
+      render();
+    }
     function renderTo(frame, w, h) {
       sync(frame); applyShading('rendered');
       const cam = sceneCam() || view;
@@ -354,6 +382,7 @@
     const BL = v3 => world.worldToLocal(v3.clone());     // three world -> Blender space
     const TW = v3 => world.localToWorld(v3.clone());     // Blender space -> three world
     let mouse = { x: 0, y: 0 }, modal = null;
+    const prop = { on: false, r: 1 };   // proportional editing (O), radius in metres; wheel changes it while transforming
     const ndc = (x, y) => { const r = canvas.getBoundingClientRect(); return new T.Vector2((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1); };
     const toScreen = wv => { const p = wv.clone().project(view), r = canvas.getBoundingClientRect(); return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height, z: p.z }; };
     const vWorld = (node, p) => node.localToWorld(new T.Vector3(p[0], p[1], p[2]));
@@ -438,6 +467,14 @@
       m.v = v; m.f = m.f.map(f => f.map(i => map.get(i))); m.e = (m.e || []).map(e => e.map(i => map.get(i)));
       ed.sel = new Set([...ed.sel].filter(i => map.has(i)).map(i => map.get(i)));
     }
+    function opSeparate() {   // P: the selected faces become a new object
+      const o = curO(); if (!ed.on || !o) return null;
+      const m = o.mesh, isSel = f => f.every(i => ed.sel.has(i)), fs = m.f.filter(isSel); if (!fs.length) return null;
+      snap();
+      const pick = faces => { const map = new Map(), v = []; return { v, e: [], f: faces.map(x => x.map(i => { if (!map.has(i)) { map.set(i, v.length); v.push(m.v[i].slice()); } return map.get(i); })) }; };
+      const out = pick(fs); o.mesh = pick(m.f.filter(f => !isSel(f))); ed.sel.clear(); bump(o); render();
+      return out;
+    }
     function opDelete() {
       const o = curO(), m = o.mesh; if (!ed.sel.size) return;
       snap();
@@ -507,6 +544,7 @@
         const cL = new T.Vector3(); md.ids.forEach(i => cL.add(new T.Vector3(...o.mesh.v[i]))); cL.divideScalar(md.ids.length);
         md.pivot = node.localToWorld(cL.clone());
         if (opt.normal) md.normalW = node.localToWorld(cL.clone().add(opt.normal)).sub(md.pivot).normalize();
+        if (prop.on && !opt.extrude) propWeights(md);
       } else {
         md.pos = node.position.clone(); md.quat = node.quaternion.clone(); md.scale = node.scale.clone();
         md.pivot = node.getWorldPosition(new T.Vector3());
@@ -514,8 +552,18 @@
       md.ps = toScreen(md.pivot);
       modal = md; orbit.enabled = false; gizmo.enabled = false; hint(); return true;
     }
+    function propWeights(md) {      // unselected vertices near the selection follow it, with a smooth falloff
+      const sel = new Set(md.ids), W = md.ids.map((i, k) => md.node.localToWorld(new T.Vector3(...md.orig[k])));
+      md.pIds = []; md.pOrig = []; md.pW = [];
+      md.o.mesh.v.forEach((p, i) => {
+        if (sel.has(i)) return;
+        const w = md.node.localToWorld(new T.Vector3(...p)); let d = Infinity; for (const q of W) d = Math.min(d, w.distanceTo(q));
+        if (d >= prop.r) return; const t = 1 - d / prop.r;
+        md.pIds.push(i); md.pOrig.push(md.pOrig0?.[i] || p.slice()); md.pW.push(t * t * (3 - 2 * t));
+      });
+    }
     const AXN = { x: 'X', y: 'Y', z: 'Z', n: 'Normal' };
-    function hint() { api.hint?.(modal ? { type: modal.type, axis: modal.axis ? AXN[modal.axis] : '' } : null); }
+    function hint() { api.hint?.(modal ? { type: modal.type, axis: (modal.axis ? AXN[modal.axis] : '') + (prop.on && ed.on && modal.pIds ? (modal.axis ? ' · ' : '') + 'O ' + prop.r.toFixed(2) + ' m' : '') } : null); }
     function planeHit(x, y, pivot) {
       ray.setFromCamera(ndc(x, y), view);
       const n = view.getWorldDirection(new T.Vector3()), pl = new T.Plane().setFromNormalAndCoplanarPoint(n, pivot);
@@ -542,14 +590,23 @@
       }
       const toViewer = view.getWorldDirection(new T.Vector3()).negate();
       const rW = axW ? (axW.dot(toViewer) < 0 ? axW.clone().negate() : axW.clone()) : toViewer;
-      const qW = new T.Quaternion().setFromAxisAngle(rW, ang);
+      // Ctrl snaps like Blender's increments: 1 m (Shift+Ctrl 0.1 m), 5° (Shift 1°), scale 0.1
+      if (mouse.ctrl) {
+        const st = mouse.shift ? 0.1 : 1;
+        if (md.type === 'move') { if (axW) { const L = dW.dot(axW); dW = axW.clone().multiplyScalar(Math.round(L / st) * st); } else dW.set(Math.round(dW.x / st) * st, Math.round(dW.y / st) * st, Math.round(dW.z / st) * st); }
+        else if (md.type === 'rot') { const s5 = (mouse.shift ? 1 : 5) * Math.PI / 180; ang = Math.round(ang / s5) * s5; }
+        else fac = Math.round(fac * (mouse.shift ? 100 : 10)) / (mouse.shift ? 100 : 10);
+      }
+      md.live = { dW: dW.clone(), ang, fac };
       if (ed.on) {
-        md.ids.forEach((i, k) => {
-          const w = node.localToWorld(new T.Vector3(...md.orig[k])).add(dW);
-          if (md.type === 'rot') w.sub(md.pivot).applyQuaternion(qW).add(md.pivot);
-          if (md.type === 'scale') { const r = w.clone().sub(md.pivot); if (axW) r.add(axW.clone().multiplyScalar(r.dot(axW) * (fac - 1))); else r.multiplyScalar(fac); w.copy(md.pivot).add(r); }
+        const put = (i, base, k) => {
+          const w = node.localToWorld(new T.Vector3(...base)).add(dW.clone().multiplyScalar(k));
+          if (md.type === 'rot') w.sub(md.pivot).applyQuaternion(new T.Quaternion().setFromAxisAngle(rW, ang * k)).add(md.pivot);
+          if (md.type === 'scale') { const f = 1 + (fac - 1) * k, r = w.clone().sub(md.pivot); if (axW) r.add(axW.clone().multiplyScalar(r.dot(axW) * (f - 1))); else r.multiplyScalar(f); w.copy(md.pivot).add(r); }
           const l = node.worldToLocal(w); o.mesh.v[i] = [+l.x.toFixed(5), +l.y.toFixed(5), +l.z.toFixed(5)];
-        });
+        };
+        md.ids.forEach((i, k) => put(i, md.orig[k], 1));
+        (md.pIds || []).forEach((i, k) => put(i, md.pOrig[k], md.pW[k]));
         bump(o);
       } else {
         node.position.copy(md.pos).add(toB(dW)); node.quaternion.copy(md.quat); node.scale.copy(md.scale);
@@ -561,7 +618,7 @@
     function endModal(ok) {
       const md = modal; if (!md) return; modal = null; orbit.enabled = true; gizmo.enabled = true;
       if (!ok) {
-        if (ed.on) { md.ids.forEach((i, k) => { md.o.mesh.v[i] = md.orig[k]; }); bump(md.o); }
+        if (ed.on) { md.ids.forEach((i, k) => { md.o.mesh.v[i] = md.orig[k]; }); (md.pIds || []).forEach((i, k) => { md.o.mesh.v[i] = md.pOrig[k]; }); bump(md.o); }
         if (md.extrude) api.undo?.();
       } else if (!ed.on) {
         const n = md.node, O = window.AnimObjects, f = api.frame(), R = v => Math.round(v * 1000) / 1000;
@@ -572,7 +629,7 @@
       }
       hint(); render(); api.changed();
     }
-    addEventListener('pointermove', e => { mouse = { x: e.clientX, y: e.clientY }; if (modal) modalUpdate(); else if (tool2) tool2Update(); else if (box) drawBox(e); });
+    addEventListener('pointermove', e => { mouse = { x: e.clientX, y: e.clientY, ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }; if (modal) modalUpdate(); else if (tool2) tool2Update(); else if (box) drawBox(e); });
     canvas.addEventListener('pointerdown', e => {
       if (tool2) { e.preventDefault(); e.stopImmediatePropagation(); endTool2(e.button === 0 && (tool2.kind !== 'loopcut' || !!tool2.fresh)); return; }
       if (!modal) return;
@@ -632,9 +689,13 @@
       const fresh = []; for (const { ids } of pts.values()) fresh.push(...ids);
       return { m, fresh };
     }
-    function bevel(m0, sel, w) {
+    BEVEL = (m, w, limit) => {   // the Bevel modifier: every edge sharper than the angle limit
+      const lim = Math.cos((limit ?? 30) * Math.PI / 180);
+      try { const r = bevel(m, new Set(m.v.map((_, i) => i)), w, (mm, fs) => { const a = faceNormal(mm, mm.f[fs[0]]), b = faceNormal(mm, mm.f[fs[1]]); return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] < lim; }); return r ? r.m : m; } catch { return m; }
+    };
+    function bevel(m0, sel, w, edgeOk) {
       const m = JSON.parse(JSON.stringify(m0)), bev = new Set(), ef = edgeFaces(m);
-      for (const [a, b] of edgesOf(m)) if (sel.has(a) && sel.has(b) && (ef.get(ekey(a, b)) || []).length === 2) bev.add(ekey(a, b));
+      for (const [a, b] of edgesOf(m)) if (sel.has(a) && sel.has(b) && (ef.get(ekey(a, b)) || []).length === 2 && (!edgeOk || edgeOk(m, ef.get(ekey(a, b))))) bev.add(ekey(a, b));
       if (!bev.size) return null;
       const touched = new Set(); for (const k of bev) k.split('_').forEach(x => touched.add(+x));
       const slideId = new Map(), add = p => { m.v.push(R5(p)); return m.v.length - 1; };
@@ -740,6 +801,11 @@
       if (!ok) { T2.o.mesh = T2.m0; ed.sel = T2.sel0; bump(T2.o); api.undo?.(); }
       api.hint?.(null); render(); api.changed();
     }
+    canvas.addEventListener('wheel', e => {
+      if (modal && prop.on && ed.on && modal.pIds) { e.preventDefault(); e.stopImmediatePropagation();
+        modal.pIds.forEach((i, k) => { modal.o.mesh.v[i] = modal.pOrig[k]; }); modal.pOrig0 = {}; modal.pIds.forEach((i, k) => { modal.pOrig0[i] = modal.pOrig[k]; });
+        prop.r = Math.max(0.05, Math.min(100, prop.r * (e.deltaY < 0 ? 1.15 : 1 / 1.15))); propWeights(modal); modalUpdate(); hint(); return; }
+    }, { capture: true, passive: false });
     canvas.addEventListener('wheel', e => { if (tool2?.kind === 'loopcut') { e.preventDefault(); e.stopImmediatePropagation(); tool2.cuts = Math.max(1, Math.min(32, tool2.cuts + (e.deltaY < 0 ? 1 : -1))); tool2Update(); } }, { capture: true, passive: false });
     // N panel helpers: centre of the selection (object space) and the object's size
     function median() { const o = curO(); if (!o?.mesh || !ed.sel.size) return null; const c = [0, 0, 0]; ed.sel.forEach(i => o.mesh.v[i].forEach((x, k) => c[k] += x / ed.sel.size)); return c.map(x => +x.toFixed(4)); }
@@ -925,6 +991,7 @@
       const k = e.key.toLowerCase();
       if (tool2) { if (k === 'escape') endTool2(false); else if (k === 'enter' || k === ' ') endTool2(!!(tool2.kind !== 'loopcut' || tool2.fresh)); return true; }
       if (modal) {
+        if (k === 'control' || k === 'meta') { mouse.ctrl = true; modalUpdate(); return true; }
         if (k === 'escape') endModal(false);
         else if (k === 'enter' || k === ' ') endModal(true);
         else if ('xyz'.includes(k) && k.length === 1 && modal.type !== 'slide') { modal.axis = modal.axis === k ? (modal.normal ? 'n' : null) : k; modalUpdate(); hint(); }
@@ -932,6 +999,7 @@
         else if (['g', 'r', 's'].includes(k) && modal.type !== 'slide') { const t = { g: 'move', r: 'rot', s: 'scale' }[k]; if (modal.type !== t) { modal.type = t; modal.m0 = { ...mouse }; modalUpdate(); hint(); } }
         return true;
       }
+      if (k === 'o' && ed.on && !e.ctrlKey && !e.altKey && !e.shiftKey) { prop.on = !prop.on; api.propChanged?.(prop.on); return true; }
       if (e.ctrlKey || e.metaKey) {
         if (ed.on && k === 'r') { startTool2('loopcut'); return true; }
         if (ed.on && k === 'b') { startTool2('bevel'); return true; }
@@ -982,8 +1050,8 @@
       view.lookAt(orbit.target); orbit.update(); render();
     }
     return {
-      render, resize, renderTo, setView, setMode: m => gizmo.setMode(m), key, setEdit, setDraw, setSculpt, startModal, startTool2, subdivide: opSubdivide, extrude: () => opExtrude(), merge: opMerge, del: opDelete, face: opFace, median, setMedian, dims: o => dims(o),
-      get camView() { return camView; }, get dragging() { return dragging; }, get editing() { return ed.on; }, get drawing() { return dr.on; }, get sculpting() { return sc.on; }, get shading() { return shading; }, set shading(m) { shading = m; render(); },
+      render, resize, renderTo, setView, setMode: m => gizmo.setMode(m), key, setEdit, setDraw, setSculpt, startModal, startTool2, subdivide: opSubdivide, separate: opSeparate, extrude: () => opExtrude(), merge: opMerge, del: opDelete, face: opFace, median, setMedian, dims: o => dims(o),
+      get camView() { return camView; }, get dragging() { return dragging; }, get editing() { return ed.on; }, get drawing() { return dr.on; }, get sculpting() { return sc.on; }, reparent, get shading() { return shading; }, get prop() { return prop.on; }, set prop(v) { prop.on = !!v; }, get propR() { return prop.r; }, set shading(m) { shading = m; render(); },
       stats: () => { let v = 0, f = 0, sv = 0; for (const o of api.project().objects) if (o.d3 && MESH_KINDS.includes(o.kind) && !o.hidden) { const m = applyMods(meshOf(o), o.mods); v += m.v.length; f += m.f.length; } if (ed.on) sv = ed.sel.size; return { v, f, sv, ev: ed.on ? (curO()?.mesh?.v.length || 0) : 0 }; }, get modal() { return !!(modal || tool2); },
       get selMode() { return ed.mode; }, set selMode(n) { ed.mode = n; render(); }, get selCount() { return ed.sel.size; },
       screenOf: (id, p) => { const n = nodes.get(id)?.node; return n ? toScreen(n.localToWorld(new T.Vector3(...p))) : null; }
