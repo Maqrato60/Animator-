@@ -716,9 +716,11 @@ function bkeys(e) {
     else if (k === 'x' || k === 'y') { modal.axis = modal.axis === k ? null : k; modalMove(mouse); }
     e.preventDefault(); return true;
   }
+  if (m && is3() && v3?.editing && v3.key(e)) return true;
   if (m) return false;
   if (is3()) {
     if (k === 'tab' && !e.ctrlKey) { if (v3?.modal) return true; setMode(emode === 'edit' ? 'object' : 'edit'); return true; }
+    if (k === 'n' && !e.ctrlKey && !e.altKey && !v3?.modal) { toggleN(); return true; }
     if (v3?.key(e)) return true;
     if (emode === 'edit') return false;
     const vw = { '1': 'front', '3': 'right', '7': 'top', '0': 'camera' }[e.key] || { Numpad1: 'front', Numpad3: 'right', Numpad7: 'top', Numpad0: 'camera' }[e.code];
@@ -736,6 +738,7 @@ function bkeys(e) {
   if (k === 'x' || k === 'delete') { if (deleteSelectedKeys()) return true; deleteSelected(); return true; }
   if (k === 'h' && e.altKey) { snapshot(); P.objects.forEach(o => o.hidden = false); P.charHidden = !!P.charGone; changed(); return true; }
   if (k === 'h') { const o = curObj(); snapshot(); if (o) o.hidden = !o.hidden; else if (!P.charGone) P.charHidden = !P.charHidden; changed(); return true; }
+  if (k === 'n' && !e.ctrlKey && !e.altKey) { toggleN(); return true; }
   if (k === 'arrowup') { jumpKey(1); return true; }
   if (k === 'arrowdown') { jumpKey(-1); return true; }
   if (k === 'home') { resetView(); return true; }
@@ -1104,6 +1107,7 @@ const PROP_IN = { x: 'oX', y: 'oY', rot: 'oRot', sx: 'oSx', sy: 'oSy', op: 'oOp'
 const toUI = (p, v) => p === 'sx' || p === 'sy' || p === 'op' ? Math.round(v * 100) : Math.round(v);
 const fromUI = (p, v) => p === 'sx' || p === 'sy' || p === 'op' ? v / 100 : v;
 function syncObjPanel() {
+  if (nOn) renderN();
   const o = curObj();
   $('objPanel').hidden = !o; $('charPanel').hidden = !!o || P.charGone || is3(); $('inbPanel').hidden = !!o || P.charGone || is3();
   let en = $('emptyNote'); if (!en) { en = document.createElement('p'); en.id = 'emptyNote'; en.className = 'note'; en.style.padding = '8px'; $('paneObj').prepend(en); }
@@ -1649,7 +1653,7 @@ function setMode(m) {
   if (is3()) { const on = m === 'edit' && !!v3?.setEdit(true); if (m === 'edit' && !on) { toast(t('editNeedsMesh')); m = 'object'; } if (m !== 'edit' && v3?.editing) v3.setEdit(false); }
   else if (m === 'edit' && !editable(curObj())) { toast(t('editNeedsDrawing')); m = 'object'; }
   emode = m; sketch = null; editPt = null; eraseCur = null;
-  document.body.dataset.mode = m; $('modeSel').value = m;
+  document.body.dataset.mode = m; $('modeSel').value = m; if (nOn) renderN();
   setTool(DEF_TOOL[m]);
 }
 $('modeSel').addEventListener('change', e => { setMode(e.target.value); e.target.blur(); });
@@ -1677,6 +1681,7 @@ function toolKeys(e) {
     if (editable(curObj())) { setMode('edit'); return true; }
     return false;
   }
+  if (is3()) return false;
   if (emode === 'draw') {
     const tk = { b: 'brush', e: 'eraser', f: 'fill', l: 'line' }[k];
     if (tk && !e.ctrlKey && !e.altKey) { setTool(tk); return true; }
@@ -1937,7 +1942,7 @@ const MENUS = {
   mView: () => [
     { l: t('mFit'), k: 'Home', a: resetView }, { l: t('zIn'), k: 'Wheel', a: () => $('zIn').click() }, { l: t('zOut'), a: () => $('zOut').click() },
     '-', { l: t('mCurves'), k: 'Tab', a: () => $('dsMode').click() }, { l: t('mOnion'), a: () => $('onion').click() },
-    { l: t('wsAnim'), a: () => setWs(!document.body.classList.contains('ws-anim')) }]
+    { l: t('wsAnim'), a: () => setWs(!document.body.classList.contains('ws-anim')) }, { l: t('nSidebar'), k: 'N', a: () => toggleN() }]
 };
 for (const id in MENUS) {
   const b = $(id);
@@ -1997,7 +2002,7 @@ function syncSpace() {
     select: id => { if (selObj !== id) { selObj = id; changed(); } },
     snapshot: () => snapshot(), changed: quick => { if (quick) { syncObjPanel(); renderTimeline(); } else changed(); },
     undo: () => { if (undoS.length) { P = fixProject(JSON.parse(undoS.pop())); changed(true); } },
-    hint: m => { $('vpHint').textContent = m ? t('modal.' + m.type) + (m.axis ? ' · ' + m.axis : '') + ' — ' + t('modal.keys') : t(emode === 'edit' ? 'hint.mesh' : 'hint3d'); },
+    hint: m => { $('vpHint').textContent = m ? t('modal.' + m.type) + (m.axis ? ' · ' + m.axis : '') + ' — ' + t(['loopcut', 'bevel', 'inset'].includes(m.type) ? 'modal.keys2' : 'modal.keys') : t(emode === 'edit' ? 'hint.mesh' : 'hint3d'); },
     selMode: n => syncSelMode(n)
   });
   setMode(on ? (emode === 'edit' && v3?.editing ? 'edit' : 'object') : emode);
@@ -2031,11 +2036,53 @@ $('props3').addEventListener('click', e => {
   changed();
 });
 
+// ---- N panel (sidebar in the viewport, like Blender's "Item" tab) ----
+let nOn = false;
+function toggleN(on = !nOn) {
+  nOn = on; let el = $('npanel');
+  if (!el) { el = document.createElement('aside'); el.id = 'npanel'; $('stage').append(el); el.addEventListener('change', nChange); el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') e.target.blur(); }); }
+  el.hidden = !on; const ch = $('aiChat'); el.style.right = ch && !ch.hidden ? ch.offsetWidth + 'px' : '0'; renderN();
+}
+const nRow = (lbl, id, v, step = 0.1) => `<label class="nr"><span>${lbl}</span><input type="number" id="${id}" step="${step}" value="${v}"></label>`;
+const nf = v => Math.round(v * 1000) / 1000;
+function renderN() {
+  const el = $('npanel'); if (!el || el.hidden) return;
+  if (el.contains(document.activeElement)) return;
+  const o = curObj();
+  let h = `<header>${esc(t('nItem'))}</header>`;
+  if (!o) h += `<p class="note">${esc(t('nNone'))}</p>`;
+  else if (is3() && emode === 'edit' && v3?.editing) {
+    const c = v3.median();
+    h += `<h4>${esc(t(v3.selCount === 1 ? 'nVertex' : 'nMedian'))}</h4>` + (c ? 'xyz'.split('').map((a, i) => nRow(a.toUpperCase(), 'nm_' + i, c[i])).join('') : `<p class="note">${esc(t('nNoSel'))}</p>`);
+  } else if (o.d3) {
+    const s = OB().stateAt(o, frame), d = v3?.dims(o);
+    h += `<h4>${esc(t('p3Loc'))}</h4>` + ['x', 'y', 'z'].map(p => nRow(p.toUpperCase(), 'np_' + p, nf(s[p]))).join('');
+    h += `<h4>${esc(t('p3Rot'))}</h4>` + ['rx', 'ry', 'rz'].map(p => nRow(p[1].toUpperCase(), 'np_' + p, nf(s[p]), 1)).join('');
+    h += `<h4>${esc(t('p3Scale'))}</h4>` + ['sx', 'sy', 'sz'].map(p => nRow(p[1].toUpperCase(), 'np_' + p, nf(s[p]))).join('');
+    if (d && o.kind !== 'camera' && o.kind !== 'light') h += `<h4>${esc(t('nDims'))}</h4>` + ['sx', 'sy', 'sz'].map((p, i) => nRow(p[1].toUpperCase(), 'nd_' + i, nf(d[i] * Math.abs(s[p])))).join('');
+  } else {
+    const s = OB().stateAt(o, frame);
+    h += `<h4>${esc(t('p3Loc'))}</h4>` + nRow('X', 'np_x', nf(s.x), 1) + nRow('Y', 'np_y', nf(s.y), 1);
+    h += `<h4>${esc(t('p3Rot'))}</h4>` + nRow('Z', 'np_rot', nf(s.rot), 1);
+    h += `<h4>${esc(t('p3Scale'))}</h4>` + nRow('X', 'np_sx', nf(s.sx)) + nRow('Y', 'np_sy', nf(s.sy));
+  }
+  el.innerHTML = h;
+}
+function nChange(e) {
+  const id = e.target.id, v = +e.target.value, o = curObj(); if (!o || e.target.value === '' || !isFinite(v)) return;
+  if (id.startsWith('nm_')) { const c = v3.median(); if (!c) return; c[+id.slice(3)] = v; v3.setMedian(c); return; }
+  snapshot();
+  if (id.startsWith('np_')) OB().setProp(o, id.slice(3), frame, v);
+  if (id.startsWith('nd_')) { const i = +id.slice(3), d = v3?.dims(o); if (d && d[i] > 1e-6) OB().setProp(o, ['sx', 'sy', 'sz'][i], frame, nf(v / d[i])); }
+  changed();
+}
+
 // ---- plugin API for the self-trained in-betweener (step 4) ----
 window.Animator = {
   format: 'animator/v1',
   registerInbetween(name, fn) { plugins[name] = fn; fillEase(); renderTimeline(); draw(); },
   get project() { return clone(P); },
+  get view3d() { return v3; },
   poseAt: f => poseAt(P, f), fk: q => fk(P, q), bake: () => bake(), lerpPose, redraw: () => draw(), goto: f => goto(f)
 };
 

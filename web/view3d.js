@@ -272,12 +272,13 @@
     const ndc = (x, y) => { const r = canvas.getBoundingClientRect(); return new T.Vector2((x - r.left) / r.width * 2 - 1, -(y - r.top) / r.height * 2 + 1); };
     const toScreen = wv => { const p = wv.clone().project(view), r = canvas.getBoundingClientRect(); return { x: r.left + (p.x + 1) / 2 * r.width, y: r.top + (1 - p.y) / 2 * r.height, z: p.z }; };
     const vWorld = (node, p) => node.localToWorld(new T.Vector3(p[0], p[1], p[2]));
+    function snap() { const o = curO(); if (ed.on && o?.mesh) o.mesh.s = [...ed.sel]; api.snapshot(); }   // undo brings the selection back too
     function setEdit(on) {
       const o = api.project().objects.find(x => x.id === api.selected());
       if (on && !(o && o.d3 && MESH_KINDS.includes(o.kind))) return false;
       if (on) {
         if (!o.mesh) o.mesh = JSON.parse(JSON.stringify(prim(o.kind)));
-        if (ed.on && ed.id === o.id) ed.sel = new Set([...ed.sel].filter(i => i < o.mesh.v.length));   // still editing (after undo)
+        if (ed.on && ed.id === o.id) ed.sel = new Set((o.mesh.s || [...ed.sel]).filter(i => i < o.mesh.v.length));   // still editing (after undo)
         else ed.sel = new Set(o.mesh.v.map((_, i) => i));
         ed.on = true; ed.id = o.id;   // Blender enters with everything selected (new mesh)
         gizmo.detach();
@@ -354,7 +355,7 @@
     }
     function opDelete() {
       const o = curO(), m = o.mesh; if (!ed.sel.size) return;
-      api.snapshot();
+      snap();
       if (ed.mode === 3) { const fs = new Set(selFaces(m)); m.f = m.f.filter((_, i) => !fs.has(i)); }
       else if (ed.mode === 2) { const es = new Set(edgesOf(m).filter(([a, b]) => ed.sel.has(a) && ed.sel.has(b)).map(([a, b]) => a + '_' + b)); const has = f => f.some((a, i) => { const b = f[(i + 1) % f.length]; return es.has(Math.min(a, b) + '_' + Math.max(a, b)); }); m.f = m.f.filter(f => !has(f)); m.e = (m.e || []).filter(([a, b]) => !es.has(Math.min(a, b) + '_' + Math.max(a, b))); }
       else { m.f = m.f.filter(f => !f.some(i => ed.sel.has(i))); m.e = (m.e || []).filter(e => !e.some(i => ed.sel.has(i))); m.v.forEach((_, i) => { if (ed.sel.has(i)) m.v[i] = null; }); m.f = m.f.filter(f => f.every(i => m.v[i])); }
@@ -364,7 +365,7 @@
     }
     function opFace() {   // F: face from the selected vertices (2 vertices: an edge)
       const o = curO(), m = o.mesh, ids = [...ed.sel]; if (ids.length < 2) return false;
-      api.snapshot();
+      snap();
       if (ids.length === 2) { (m.e ||= []).push(ids); bump(o); render(); api.changed(); return true; }
       const c = [0, 0, 0]; ids.forEach(i => m.v[i].forEach((x, k) => c[k] += x / ids.length));
       const n = faceNormal(m, ids); let ax = Math.abs(n[0]) < 0.9 ? [1, 0, 0] : [0, 1, 0];
@@ -376,7 +377,7 @@
     }
     function opMerge() {   // M: merge at center
       const o = curO(), m = o.mesh, ids = [...ed.sel]; if (ids.length < 2) return;
-      api.snapshot();
+      snap();
       const c = [0, 0, 0]; ids.forEach(i => m.v[i].forEach((x, k) => c[k] += x / ids.length));
       const keep = ids[0]; m.v[keep] = c.map(x => +x.toFixed(5));
       const rm = new Set(ids.slice(1)), re = i => rm.has(i) ? keep : i;
@@ -386,7 +387,7 @@
     }
     function opExtrude() {   // E: faces as one region, else edges, else vertices; then move
       const o = curO(), m = o.mesh; if (!ed.sel.size) return;
-      api.snapshot();
+      snap();
       const fsel = selFaces(m), dup = new Map(), nv = i => { if (!dup.has(i)) { m.v.push(m.v[i].slice()); dup.set(i, m.v.length - 1); } return dup.get(i); };
       let normal = null;
       if (fsel.length) {
@@ -413,7 +414,7 @@
     function startModal(type, opt = {}) {
       const o = curO(), node = nodeOf(o); if (!o || !node || o.hidden) return false;
       if (ed.on && !ed.sel.size) return false;
-      if (!opt.noSnap) api.snapshot();
+      if (!opt.noSnap) snap();
       const md = { type, o, node, axis: opt.normal ? 'n' : null, extrude: !!opt.extrude, m0: { ...mouse } };
       node.updateMatrixWorld(true);
       if (ed.on) {
@@ -485,20 +486,182 @@
       }
       hint(); render(); api.changed();
     }
-    addEventListener('pointermove', e => { mouse = { x: e.clientX, y: e.clientY }; if (modal) modalUpdate(); else if (box) drawBox(e); });
+    addEventListener('pointermove', e => { mouse = { x: e.clientX, y: e.clientY }; if (modal) modalUpdate(); else if (tool2) tool2Update(); else if (box) drawBox(e); });
     canvas.addEventListener('pointerdown', e => {
+      if (tool2) { e.preventDefault(); e.stopImmediatePropagation(); endTool2(e.button === 0 && (tool2.kind !== 'loopcut' || !!tool2.fresh)); return; }
       if (!modal) return;
       e.preventDefault(); e.stopImmediatePropagation(); endModal(e.button === 0);
     }, true);
     // left drag in Edit Mode: box select (Shift adds, Ctrl removes)
     let box = null; const boxEl = document.createElement('div'); boxEl.className = 'boxsel'; boxEl.hidden = true; document.body.append(boxEl);
     function drawBox(e) { const x0 = Math.min(box.x, e.clientX), y0 = Math.min(box.y, e.clientY); Object.assign(boxEl.style, { left: x0 + 'px', top: y0 + 'px', width: Math.abs(e.clientX - box.x) + 'px', height: Math.abs(e.clientY - box.y) + 'px' }); if (Math.hypot(e.clientX - box.x, e.clientY - box.y) > 5) boxEl.hidden = false; }
-    canvas.addEventListener('pointerdown', e => { if (ed.on && e.button === 0 && !modal) box = { x: e.clientX, y: e.clientY, mode: e.shiftKey ? 'add' : e.ctrlKey ? 'sub' : 'set' }; });
+    canvas.addEventListener('pointerdown', e => { if (ed.on && e.button === 0 && !modal && !tool2) box = { x: e.clientX, y: e.clientY, mode: e.shiftKey ? 'add' : e.ctrlKey ? 'sub' : 'set' }; });
     addEventListener('pointerup', e => {   // released outside the viewport
       if (!box) return; const b = box; box = null; if (!boxEl.hidden) boxSelect(b, { x: e.clientX, y: e.clientY }, b.mode); boxEl.hidden = true;
     });
+    // ---- stage 2: loop cut (Ctrl+R), bevel (Ctrl+B), inset (I) ----
+    const ekey = (a, b) => a < b ? a + '_' + b : b + '_' + a;
+    const V3 = p => new T.Vector3(p[0], p[1], p[2]);
+    const R5 = v => [+v.x.toFixed(5), +v.y.toFixed(5), +v.z.toFixed(5)];
+    function edgeFaces(m) { const map = new Map(); m.f.forEach((f, fi) => f.forEach((a, i) => { const k = ekey(a, f[(i + 1) % f.length]); (map.get(k) || map.set(k, []).get(k)).push(fi); })); return map; }
+    // the ring of edges across quads, starting at edge a-b; each entry is an oriented edge [p, q] (all parallel)
+    function edgeRing(m, a, b) {
+      const ef = edgeFaces(m), ring = [[a, b]], quads = [], seen = new Set([ekey(a, b)]);
+      const walk = (p, q, from) => {
+        for (;;) {
+          const fs = (ef.get(ekey(p, q)) || []).filter(fi => fi !== from && m.f[fi].length === 4 && !quads.some(x => x.fi === fi));
+          if (!fs.length) return;
+          const fi = fs[0], f = m.f[fi], i = f.indexOf(p), j = f.indexOf(q);
+          // opposite edge, oriented the same way as p -> q
+          let np, nq;
+          if ((i + 1) % 4 === j) { np = f[(i + 3) % 4]; nq = f[(j + 1) % 4]; } else { np = f[(i + 1) % 4]; nq = f[(j + 3) % 4]; }
+          quads.push({ fi, e1: [p, q], e2: [np, nq] });
+          if (seen.has(ekey(np, nq))) return;
+          seen.add(ekey(np, nq)); ring.push([np, nq]); p = np; q = nq; from = fi;
+        }
+      };
+      walk(a, b, -1); walk(a, b, quads.length ? quads[0].fi : -1);
+      return { ring, quads };
+    }
+    function loopCut(m0, a, b, cuts) {
+      const m = JSON.parse(JSON.stringify(m0)), { ring, quads } = edgeRing(m, a, b);
+      if (!quads.length) return null;
+      const pts = new Map();   // undirected edge -> new vertex ids from its first end to its second (as in ring)
+      for (const [p, q] of ring) { const ids = []; for (let k = 1; k <= cuts; k++) { m.v.push(R5(V3(m.v[p]).lerp(V3(m.v[q]), k / (cuts + 1)))); ids.push(m.v.length - 1); } pts.set(ekey(p, q), { p, ids }); }
+      const along = (p, q) => { const e = pts.get(ekey(p, q)); return e.p === p ? e.ids : [...e.ids].reverse(); };
+      const split = new Set(quads.map(x => x.fi)), newF = [];
+      for (const { fi, e1, e2 } of quads) {
+        const f = m.f[fi], i = f.indexOf(e1[0]);
+        // rotate the quad so it starts at a vertex of e1 and runs along e1 first
+        let r = [...f.slice(i), ...f.slice(0, i)];
+        if (r[1] !== e1[1]) { const s = f.indexOf(e1[1]); r = [...f.slice(s), ...f.slice(0, s)]; }
+        const [p0, p1, p2, p3] = r, A = [p0, ...along(p0, p1), p1], B = [p3, ...along(p3, p2), p2];
+        for (let k = 0; k < A.length - 1; k++) newF.push([A[k], A[k + 1], B[k + 1], B[k]]);
+      }
+      m.f = m.f.map((f, fi) => {
+        if (split.has(fi)) return null;
+        const out = []; f.forEach((x, i) => { out.push(x); const y = f[(i + 1) % f.length]; if (pts.has(ekey(x, y))) out.push(...along(x, y)); });
+        return out;
+      }).filter(Boolean).concat(newF);
+      const fresh = []; for (const { ids } of pts.values()) fresh.push(...ids);
+      return { m, fresh };
+    }
+    function bevel(m0, sel, w) {
+      const m = JSON.parse(JSON.stringify(m0)), bev = new Set(), ef = edgeFaces(m);
+      for (const [a, b] of edgesOf(m)) if (sel.has(a) && sel.has(b) && (ef.get(ekey(a, b)) || []).length === 2) bev.add(ekey(a, b));
+      if (!bev.size) return null;
+      const touched = new Set(); for (const k of bev) k.split('_').forEach(x => touched.add(+x));
+      const slideId = new Map(), add = p => { m.v.push(R5(p)); return m.v.length - 1; };
+      const dir = (a, b) => V3(m0.v[b]).sub(V3(m0.v[a])).normalize();
+      const ang = (u, v) => Math.max(0.05, Math.sin(Math.acos(Math.max(-1, Math.min(1, u.dot(v))))));
+      const ptIn = new Map();   // face index + vertex -> new vertex id (for the strips)
+      m.f = m0.f.map((f, fi) => {
+        const out = [];
+        f.forEach((a, i) => {
+          const p = f[(i + f.length - 1) % f.length], n = f[(i + 1) % f.length];
+          if (!touched.has(a)) { out.push(a); return; }
+          const bp = bev.has(ekey(a, p)), bn = bev.has(ekey(a, n)), up = dir(a, p), un = dir(a, n), s = ang(up, un);
+          if (bp && bn) { const id = add(V3(m0.v[a]).add(up.clone().add(un).multiplyScalar(w / s))); out.push(id); ptIn.set(fi + ':' + a, id); return; }
+          const slide = (x, other) => { const k = a + '>' + x; if (!slideId.has(k)) slideId.set(k, add(V3(m0.v[a]).add(dir(a, x).multiplyScalar(w / ang(dir(a, x), dir(a, other)))))); return slideId.get(k); };
+          if (bp) { const id = slide(n, p); out.push(id); ptIn.set(fi + ':' + a, id); return; }
+          if (bn) { const id = slide(p, n); out.push(id); ptIn.set(fi + ':' + a, id); return; }
+          out.push(slide(p, n), slide(n, p));
+        });
+        return out;
+      });
+      for (const k of bev) {
+        const [a, b] = k.split('_').map(Number), [f1, f2] = ef.get(k), face = m0.f[f1], i = face.indexOf(a);
+        const fw = face[(i + 1) % face.length] === b;   // a -> b runs along face f1's winding
+        const s = fw ? [ptIn.get(f1 + ':' + b), ptIn.get(f1 + ':' + a), ptIn.get(f2 + ':' + a), ptIn.get(f2 + ':' + b)] : [ptIn.get(f1 + ':' + a), ptIn.get(f1 + ':' + b), ptIn.get(f2 + ':' + b), ptIn.get(f2 + ':' + a)];
+        m.f.push(s);
+      }
+      // corners where three or more bevelled edges meet
+      const fresh = new Set();
+      for (const a of touched) {
+        const ids = [...new Set(m0.f.map((f, fi) => f.includes(a) ? ptIn.get(fi + ':' + a) : null).filter(x => x != null))];
+        const nb = edgesOf(m0).filter(([x, y]) => x === a || y === a), allBev = nb.every(([x, y]) => bev.has(ekey(x, y)));
+        if (allBev && ids.length >= 3) m.f.push(orderLoop(m, ids, V3(m0.v[a])));
+      }
+      cleanUnused(m);
+      return { m };
+    }
+    function orderLoop(m, ids, outside) {   // sort points around their centre, facing away from the mesh
+      const c = new T.Vector3(); ids.forEach(i => c.add(V3(m.v[i]))); c.divideScalar(ids.length);
+      const n = new T.Vector3(...faceNormal(m, ids)); if (n.lengthSq() < 1e-9) n.copy(outside.clone().sub(c));
+      const u = new T.Vector3(Math.abs(n.x) < 0.9 ? 1 : 0, Math.abs(n.x) < 0.9 ? 0 : 1, 0).cross(n).normalize(), w = n.clone().cross(u);
+      const out = ids.slice().sort((x, y) => { const px = V3(m.v[x]).sub(c), py = V3(m.v[y]).sub(c); return Math.atan2(px.dot(w), px.dot(u)) - Math.atan2(py.dot(w), py.dot(u)); });
+      const meshC = new T.Vector3(); m.v.forEach(p => meshC.add(V3(p))); meshC.divideScalar(m.v.length);
+      if (new T.Vector3(...faceNormal(m, out)).dot(c.clone().sub(meshC)) < 0) out.reverse();
+      return out;
+    }
+    function cleanUnused(m) {
+      const used = new Set(); m.f.forEach(f => f.forEach(i => used.add(i))); (m.e || []).forEach(e => e.forEach(i => used.add(i)));
+      const map = new Map(), v = []; m.v.forEach((p, i) => { if (used.has(i)) { map.set(i, v.length); v.push(p); } });
+      m.v = v; m.f = m.f.map(f => f.map(i => map.get(i))); m.e = (m.e || []).map(e => e.map(i => map.get(i)));
+      return map;
+    }
+    function inset(m0, faces, t) {   // each selected face gets a smaller copy inside it, joined by side faces
+      const m = JSON.parse(JSON.stringify(m0)), fresh = [];
+      for (const fi of faces) {
+        const f = m0.f[fi], c = V3(faceCenter(m0, f)), ids = f.map(i => { m.v.push(R5(V3(m0.v[i]).lerp(c, t))); fresh.push(m.v.length - 1); return m.v.length - 1; });
+        m.f[fi] = ids; f.forEach((a, i) => { const j = (i + 1) % f.length; m.f.push([a, f[j], ids[j], ids[i]]); });
+      }
+      return { m, fresh };
+    }
+    // the modal tools that rebuild the mesh from a saved copy while the mouse moves
+    let tool2 = null;
+    function startTool2(kind) {
+      const o = curO(), node = nodeOf(o); if (!o?.mesh || !node) return false;
+      const m0 = JSON.parse(JSON.stringify(o.mesh));
+      if (kind === 'bevel' && ![...edgesOf(m0)].some(([a, b]) => ed.sel.has(a) && ed.sel.has(b))) return false;
+      if (kind === 'inset' && !selFaces(m0).length) return false;
+      snap();
+      tool2 = { kind, o, node, m0, sel0: new Set(ed.sel), cuts: 1, edge: null, m0s: { ...mouse } };
+      const c = new T.Vector3(); let n = 0; ed.sel.forEach(i => { c.add(V3(m0.v[i])); n++; }); if (n) c.divideScalar(n);
+      tool2.ps = toScreen(node.localToWorld(c)); orbit.enabled = false;
+      api.hint?.({ type: kind, axis: '' }); tool2Update(); return true;
+    }
+    function tool2Update() {
+      const T2 = tool2; if (!T2) return;
+      const { o, m0 } = T2;
+      if (T2.kind === 'loopcut') {
+        // the edge under the mouse picks the loop
+        let best = null, bd = 30;
+        for (const [a, b] of edgesOf(m0)) {
+          const A = toScreen(vWorld(T2.node, m0.v[a])), B = toScreen(vWorld(T2.node, m0.v[b]));
+          const dx = B.x - A.x, dy = B.y - A.y, l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((mouse.x - A.x) * dx + (mouse.y - A.y) * dy) / l2));
+          const d = Math.hypot(A.x + t * dx - mouse.x, A.y + t * dy - mouse.y); if (d < bd) { bd = d; best = [a, b]; }
+        }
+        const r = best && loopCut(m0, best[0], best[1], T2.cuts);
+        o.mesh = r ? r.m : JSON.parse(JSON.stringify(m0)); T2.fresh = r ? r.fresh : null;
+        ed.sel = new Set(r ? r.fresh : []);
+      } else {
+        const d0 = Math.hypot(T2.m0s.x - T2.ps.x, T2.m0s.y - T2.ps.y), d1 = Math.hypot(mouse.x - T2.ps.x, mouse.y - T2.ps.y);
+        if (T2.kind === 'bevel') {
+          let minE = Infinity; for (const [a, b] of edgesOf(m0)) if (T2.sel0.has(a) || T2.sel0.has(b)) minE = Math.min(minE, V3(m0.v[a]).distanceTo(V3(m0.v[b])));
+          const w = Math.max(0.001, Math.min(minE * 0.49, Math.abs(d1 - d0) / 300 * (minE || 1)));
+          const r = bevel(m0, T2.sel0, w); if (r) { o.mesh = r.m; ed.sel.clear(); }
+        } else {
+          const t = Math.max(0.01, Math.min(0.95, Math.abs(d0 - d1) / Math.max(40, d0)));
+          const r = inset(m0, m0.f.map((f, fi) => f.every(k => T2.sel0.has(k)) ? fi : -1).filter(fi => fi >= 0), t);
+          o.mesh = r.m; ed.sel = new Set(r.fresh);
+        }
+      }
+      bump(o); render(); api.changed(true);
+    }
+    function endTool2(ok) {
+      const T2 = tool2; if (!T2) return; tool2 = null; orbit.enabled = true;
+      if (!ok) { T2.o.mesh = T2.m0; ed.sel = T2.sel0; bump(T2.o); api.undo?.(); }
+      api.hint?.(null); render(); api.changed();
+    }
+    canvas.addEventListener('wheel', e => { if (tool2?.kind === 'loopcut') { e.preventDefault(); e.stopImmediatePropagation(); tool2.cuts = Math.max(1, Math.min(32, tool2.cuts + (e.deltaY < 0 ? 1 : -1))); tool2Update(); } }, { capture: true, passive: false });
+    // N panel helpers: centre of the selection (object space) and the object's size
+    function median() { const o = curO(); if (!o?.mesh || !ed.sel.size) return null; const c = [0, 0, 0]; ed.sel.forEach(i => o.mesh.v[i].forEach((x, k) => c[k] += x / ed.sel.size)); return c.map(x => +x.toFixed(4)); }
+    function setMedian(c) { const o = curO(), m0 = median(); if (!m0) return; snap(); const d = c.map((x, k) => x - m0[k]); ed.sel.forEach(i => { o.mesh.v[i] = o.mesh.v[i].map((x, k) => +(x + d[k]).toFixed(5)); }); bump(o); render(); api.changed(); }
+    function dims(o) { const m = meshOf(o); if (!m?.v?.length) return null; const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; m.v.forEach(p => p.forEach((x, k) => { lo[k] = Math.min(lo[k], x); hi[k] = Math.max(hi[k], x); })); return hi.map((x, k) => x - lo[k]); }
     function key(e) {   // returns true when the 3D view used the key
       const k = e.key.toLowerCase();
+      if (tool2) { if (k === 'escape') endTool2(false); else if (k === 'enter' || k === ' ') endTool2(!!(tool2.kind !== 'loopcut' || tool2.fresh)); return true; }
       if (modal) {
         if (k === 'escape') endModal(false);
         else if (k === 'enter' || k === ' ') endModal(true);
@@ -507,6 +670,8 @@
         return true;
       }
       if (e.ctrlKey || e.metaKey) {
+        if (ed.on && k === 'r') { startTool2('loopcut'); return true; }
+        if (ed.on && k === 'b') { startTool2('bevel'); return true; }
         if (ed.on && k === 'i') { const o = curO(); ed.sel = new Set(o.mesh.v.map((_, i) => i).filter(i => !ed.sel.has(i))); render(); return true; }
         return false;
       }
@@ -522,7 +687,8 @@
       if (k === 'x' || k === 'delete') { opDelete(); return true; }
       if (k === 'f') { opFace(); return true; }
       if (k === 'm') { opMerge(); return true; }
-      if (k === 'h' || k === 'i') return true;
+      if (k === 'i') { startTool2('inset'); return true; }
+      if (k === 'h') return true;
       return false;
     }
     // click to select (a click, not a drag that orbits)
@@ -551,9 +717,10 @@
       view.lookAt(orbit.target); orbit.update(); render();
     }
     return {
-      render, resize, renderTo, setView, setMode: m => gizmo.setMode(m), key, setEdit, startModal,
-      get camView() { return camView; }, get dragging() { return dragging; }, get editing() { return ed.on; }, get modal() { return !!modal; },
-      get selMode() { return ed.mode; }, set selMode(n) { ed.mode = n; render(); }, get selCount() { return ed.sel.size; }
+      render, resize, renderTo, setView, setMode: m => gizmo.setMode(m), key, setEdit, startModal, startTool2, median, setMedian, dims: o => dims(o),
+      get camView() { return camView; }, get dragging() { return dragging; }, get editing() { return ed.on; }, get modal() { return !!(modal || tool2); },
+      get selMode() { return ed.mode; }, set selMode(n) { ed.mode = n; render(); }, get selCount() { return ed.sel.size; },
+      screenOf: (id, p) => { const n = nodes.get(id)?.node; return n ? toScreen(n.localToWorld(new T.Vector3(...p))) : null; }
     };
   }
   window.View3D = { create, make3, defaultScene, KINDS3, COLORS3, MESH_KINDS, prim };
