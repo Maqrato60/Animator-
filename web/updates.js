@@ -1,8 +1,9 @@
 // Update check: runs every time the app starts (Windows, Android, iPhone; not in a plain browser).
-// It asks GitHub for the latest release of Maqrato60/Animator- and compares its tag (v0.1.N)
+// It asks GitHub for the latest release and compares its tag (v0.1.N)
 // with window.ANIMATOR_VERSION from version.js, which CI writes on every build.
 {
-  const REPO = 'Maqrato60/Animator-';
+  // The public download channel (only the finished apps, no code) comes first; the code repository can then be private.
+  const REPOS = ['Maqrato60/Animator-releases', 'Maqrato60/Animator-'];
   const current = window.ANIMATOR_VERSION || '0.0.0';
   const cap = window.Capacitor;
   const platform = window.AnimatorDesktop ? 'windows' : cap?.isNativePlatform?.() ? cap.getPlatform() : 'web';
@@ -87,9 +88,15 @@
     show(t('upChecking'), t('upYouHave', { v: current }));
     try {
       // newest release that really has the file for this device (a half-finished build is skipped)
-      const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=10`, { headers: { Accept: 'application/vnd.github+json' } });
-      if (!r.ok) throw new Error('HTTP ' + r.status);
-      const list = (await r.json()).filter(x => !x.draft && !x.prerelease && (platform === 'ios' || assetOf(x)));
+      let all = [], ok = false;
+      for (const repo of REPOS) {
+        try {
+          const r = await fetch(`https://api.github.com/repos/${repo}/releases?per_page=10`, { headers: { Accept: 'application/vnd.github+json' } });
+          if (r.ok) { all = all.concat(await r.json()); ok = true; }
+        } catch {}
+      }
+      if (!ok) throw new Error('no release channel');
+      const list = all.filter(x => !x.draft && !x.prerelease && (platform === 'ios' || assetOf(x)));
       list.sort((a, b) => isNewer(String(a.tag_name).replace(/^v/, ''), String(b.tag_name).replace(/^v/, '')) ? -1 : 1);
       const rel = list[0], latest = rel ? String(rel.tag_name || '').replace(/^v/, '') : '';
       if (latest && isNewer(latest, current)) {

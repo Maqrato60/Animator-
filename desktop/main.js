@@ -8,7 +8,8 @@ const { spawn } = require('child_process');
 // Squirrel installer events (install, update, uninstall): create or remove shortcuts, then exit.
 if (require('electron-squirrel-startup')) app.quit();
 
-const RELEASES = 'https://github.com/Maqrato60/Animator-/releases/';
+const RELEASES = ['https://github.com/Maqrato60/Animator-releases/releases/', 'https://github.com/Maqrato60/Animator-/releases/'];
+const fromReleases = url => RELEASES.some(r => String(url).startsWith(r));
 let win;
 
 function createWindow() {
@@ -35,14 +36,14 @@ ipcMain.handle('animator:save', async (_e, filename, bytes) => {
 });
 
 ipcMain.handle('animator:open', (_e, url) => {
-  if (String(url).startsWith(RELEASES)) shell.openExternal(url);
+  if (fromReleases(url)) shell.openExternal(url);
 });
 
 // Updates, like Spotify: the new installer downloads quietly inside the app (with progress),
 // then one click restarts into the new version. Nothing opens in the browser.
 let pendingUpdate = null;
 async function download(e, url, version) {
-  if (!String(url).startsWith(RELEASES)) throw new Error('Unexpected update address');
+  if (!fromReleases(url)) throw new Error('Unexpected update address');
   const dir = path.join(app.getPath('userData'), 'updates');
   await fs.promises.mkdir(dir, { recursive: true });
   const file = path.join(dir, `Animator-Setup-${String(version).replace(/[^\w.-]/g, '')}.exe`);

@@ -399,9 +399,10 @@ const view = { z: 1, x: 0, y: 0, k: 1, ox: 0, oy: 0, dpr: 1 };
 function viewBase() {
   const r = $('stage').getBoundingClientRect();
   const top = 32, h = r.height - top;   // fixed, so the view does not jump when the header changes
-  const s0 = Math.max(0.05, Math.min((r.width - 24) / P.width, (h - 24) / P.height));
+  const ch = $('aiChat'), cw = ch && !ch.hidden && r.width > 760 ? ch.offsetWidth : 0, w = r.width - cw;   // the open AI chat takes the right side
+  const s0 = Math.max(0.05, Math.min((w - 24) / P.width, (h - 24) / P.height));
   const k = s0 * view.z;
-  return { r, k, ox: (r.width - P.width * k) / 2, oy: top + (h - P.height * k) / 2 };
+  return { r, k, ox: (w - P.width * k) / 2, oy: top + (h - P.height * k) / 2 };
 }
 function zoomAt(mx, my, factor) {
   const b = viewBase(), ox = b.ox + view.x, oy = b.oy + view.y;
@@ -1186,30 +1187,199 @@ function aiWords(s) {
   for (const m of ['fast', 'slow', 'big', 'small']) own[aiNorm(t('mod.' + m))] = m;
   return aiNorm(s).split(/[^a-z]+/).filter(Boolean).map(w => own[w] || AI_MAP[w] || w).join(' ');
 }
-// ---- AI sheet: write what should happen; the self-trained models build and animate the scene ----
-let aiStage = true, aiMode = 'replace', aiText = '';
-
+// ---- AI chat: talk to the self-trained scene AI; every message builds or changes the scene ----
+let aiStage = true, chatLog = [], chatRef = null;
+const chatEl = () => $('aiChat');
 function openAI() {
   if (is3()) { setSpace('2d'); toast(t('ai2dOnly')); }
-  stop();
-  sheet(t('aiTitle'), []);
-  const ex = [1, 2, 3, 4, 5].map(i => t('aiEx' + i));
-  $('shBody').innerHTML = `<div id="aiBox">
-    <textarea id="aiPrompt" aria-label="${t('aiTitle')}" placeholder="${esc(t('aiPh'))}"></textarea>
-    <p class="note">${t('aiTry')}</p>
-    <div class="chips">${ex.map(s => `<button data-ex="${esc(s)}">${esc(s)}</button>`).join('')}</div>
-    <div class="row"><select id="aiMode" aria-label="${t('aiWhere')}"><option value="replace">${t('aiReplace')}</option><option value="add">${t('aiAdd')}</option></select>
-      <button id="aiStage" aria-pressed="${aiStage}" title="${t('aiStageT')}">${t('aiStage')}</button></div>
-    <button id="aiGo" class="pri">${t('aiGo')}</button>
-    <p class="note">${t('aiNote')}</p></div>`;
-  const pr = $('aiPrompt'); pr.value = aiText; $('aiMode').value = aiMode;
-  pr.addEventListener('input', () => { aiText = pr.value; });
-  pr.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); runAI(); } });
-  $('aiBox').addEventListener('click', e => { const b = e.target.closest('button[data-ex]'); if (!b) return; pr.value = aiText = b.dataset.ex; pr.focus(); });
-  $('aiMode').onchange = e => { aiMode = e.target.value; };
-  $('aiStage').onclick = e => { aiStage = !aiStage; e.currentTarget.setAttribute('aria-pressed', aiStage); };
-  $('aiGo').onclick = runAI;
-  setTimeout(() => pr.focus(), 50);
+  stop(); closeMenu();
+  let el = chatEl();
+  if (!el) {
+    el = document.createElement('aside'); el.id = 'aiChat'; el.setAttribute('aria-label', t('aiTitle'));
+    $('stage').append(el);
+  }
+  el.hidden = false; renderChat(); draw();
+  setTimeout(() => $('chatIn')?.focus(), 50);
+}
+function closeChat() { const el = chatEl(); if (el) el.hidden = true; draw(); }
+function renderChat() {
+  const el = chatEl(); if (!el) return;
+  const ex = [1, 2, 3, 4, 5].map(i => t('aiEx' + i)).concat([t('chatEx6'), t('chatEx7')]);
+  el.innerHTML = `<header><span class="ttl">✦ ${esc(t('aiTitle'))}</span>
+      <button id="chatNew" title="${esc(t('chatNewT'))}">${esc(t('chatNew'))}</button>
+      <button id="chatX" class="x" aria-label="${esc(t('close'))}">×</button></header>
+    <div id="chatLog" role="log" aria-live="polite">
+      <div class="cm a">${esc(t('chatHi'))}</div>
+      ${chatLog.map(m => `<div class="cm ${m.r}${m.bad ? ' bad' : ''}">${esc(m.t)}</div>`).join('')}
+      ${chatLog.length ? '' : `<div class="chips">${ex.map(s => `<button data-ex="${esc(s)}">${esc(s)}</button>`).join('')}</div>`}
+    </div>
+    <footer><textarea id="chatIn" rows="2" placeholder="${esc(t('chatPh'))}" aria-label="${esc(t('chatPh'))}"></textarea>
+      <button id="chatGo" class="pri" aria-label="${esc(t('chatSend'))}">➤</button></footer>
+    <label class="cstage"><input type="checkbox" id="chatStage"${aiStage ? ' checked' : ''}> ${esc(t('aiStage'))}</label>`;
+  const log = $('chatLog'); log.scrollTop = log.scrollHeight;
+  const inp = $('chatIn');
+  inp.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } if (e.key === 'Escape') closeChat(); });
+  $('chatGo').onclick = sendChat;
+  $('chatX').onclick = closeChat;
+  $('chatNew').onclick = () => { chatLog = []; chatRef = null; renderChat(); $('chatIn').focus(); };
+  $('chatStage').onchange = e => { aiStage = e.target.checked; };
+  log.addEventListener('click', e => { const b = e.target.closest('button[data-ex]'); if (b) { inp.value = b.dataset.ex; sendChat(); } });
+}
+function sendChat() {
+  const inp = $('chatIn'), text = inp.value.trim(); if (!text) return;
+  chatLog.push({ r: 'u', t: text });
+  let rep;
+  try { rep = chatReply(text); } catch (e) { console.error(e); rep = { t: t('chatErr'), bad: true }; }
+  chatLog.push({ r: 'a', t: rep.t, bad: rep.bad });
+  if (chatLog.length > 200) chatLog.splice(0, chatLog.length - 200);
+  renderChat(); $('chatIn').focus();
+  if (rep.play) { frame = rep.from || 0; play(); }
+}
+
+// words the chat understands by itself (all four languages, written without accents)
+const CW = {
+  clear: /^(wyczysc( wszystko| scene)?|nowa scena|od nowa|zacznij od nowa|usun wszystko|skasuj wszystko|clear( all| everything| the scene)?|new scene|start over|reset|delete everything|remove everything|efface( tout)?|nouvelle scene|recommence|supprime tout|leeren|alles (loschen|leeren)|losche alles|neue szene|von vorne)\b[\s,.:;!-]*/,
+  undo: /^(cofnij|undo|annule|annuler|ruckgangig|zuruck)\b/,
+  redo: /^(ponow|przywroc|redo|retablis|retablir|wiederhol)/,
+  del: /^(usun|usuwaj|skasuj|wyrzuc|zabierz|delete|remove|erase|get rid of|supprime|supprimer|enleve|enlever|retire|losche|loschen|entferne|entfernen)\b\s*/,
+  stop: /^(zatrzymaj|przestan|niech (przestanie|stoi)|stop|freeze|arrete|arreter|immobilise|halt|stopp|anhalten)\b\s*/,
+  faster: /^(szybciej|przyspiesz|faster|speed( it)? up|quicker|plus vite|accelere|schneller|beschleunig)/,
+  slower: /^(wolniej|zwolnij|spowolnij|slower|slow( it)? down|plus lent|moins vite|ralentis|langsamer|verlangsam)/,
+  longer: /^(dluzej|dluzsza|longer|plus long|langer)/,
+  help: /^(pomoc|pomocy|co umiesz|help|what can you do|aide|que sais|hilfe|was kannst)|^\?$/,
+  recolor: /(kolor|malu|maluj|zmien|przefarb|color|colour|paint|(make|turn) (the|it|them|all)|change|couleur|peins|peindre|farbe|anmalen|umfarb|ander)/,
+  then: /^(a |i |and |et |und )?(potem|nastepnie|pozniej|po tym|then|after that|afterwards|next|puis|ensuite|apres|dann|danach|anschliessend)\b/,
+  all: /\b(wszystko|wszystkie|wszystkich|all|everything|tout|tous|toutes|alles|alle)\b/,
+  char: /\b(postac|postaci|postacie|ludzik|ludzika|czlowiek|czlowieka|character|figure|guy|person|personnage|bonhomme|figur|mannchen|mensch)\b/,
+  it: /^\s*(go|ja|je|to|it|them|le|la|les|ihn|sie|es)?\s*$/
+};
+const CCOL = [ // stems -> colours of the scene AI
+  ['red', 'czerwon czerw rouge rot red'], ['blue', 'niebiesk granatow blekit blue bleu blau'], ['green', 'zielon green vert grun'],
+  ['yellow', 'zolt zloci yellow jaune gelb'], ['orange', 'pomarancz orange'], ['purple', 'fiolet purpur purple violet lila'],
+  ['pink', 'roz pink rose rosa'], ['black', 'czarn black noir schwarz'], ['white', 'bial white blanc weiss'],
+  ['gray', 'szar grey gray gris grau'], ['brown', 'braz brown marron braun'], ['gold', 'zlot gold or dore']];
+function chatColor(n) {
+  const cols = window.AnimatorSceneAIWeights?.colors || {};
+  for (const w of n.split(/[^a-z]+/)) for (const [c, st] of CCOL) for (const s of st.split(' ')) if (s.length > 2 ? w.startsWith(s) : w === s) return cols[c] || c;
+  return null;
+}
+const stem = w => aiNorm(w).replace(/[^a-z]/g, '').slice(0, 4);
+const objLabel = o => (o.emoji ? o.emoji + ' ' : '') + (o.name || t('kind.' + o.kind));
+function motLabel(m) { for (const k of ['act.', 'mot.', 'move.']) { const s = t(k + m); if (s !== k + m) return s.toLowerCase(); } return m.replace('_', ' '); }
+// objects of the scene that the words point at
+function chatFind(text) {
+  const n = aiNorm(text), list = objs2();
+  if (CW.all.test(n)) return { objs: list, char: !P.charGone };
+  if (CW.it.test(n) && chatRef) { const o = P.objects.find(x => x.id === chatRef); if (o) return { objs: [o], char: false }; }
+  const ws = n.split(/[^a-z0-9]+/).filter(w => w.length > 2), found = new Set();
+  let em = [];
+  try { const sc = window.AnimatorSceneAI?.parse(text); em = (sc?.objects || []).map(d => ({ e: d.emoji, k: d.kind, n: d.name })); } catch {}
+  for (const o of list) {
+    const names = [o.name, t('kind.' + o.kind), o.kind, o.text].filter(Boolean).map(stem).filter(s => s.length > 2);
+    if (ws.some(w => names.includes(stem(w)))) found.add(o);
+    else if (em.some(d => (d.e && o.emoji && d.e === o.emoji) || (d.k !== 'thing' && d.k === o.kind) || (d.n && o.name && stem(d.n) === stem(o.name)))) found.add(o);
+  }
+  return { objs: [...found], char: CW.char.test(n) && !P.charGone };
+}
+function retimeAll(k) {
+  for (const o of objs2()) for (const p in o.tracks || {}) o.tracks[p].forEach(q => { q.f = Math.round(q.f * k); });
+  P.keys.forEach(q => { q.frame = Math.round(q.frame * k); });
+  const seen = new Set(); P.keys = P.keys.filter(q => !seen.has(q.frame) && seen.add(q.frame));
+  P.length = Math.max(2, Math.min(600, Math.round(P.length * k)));
+}
+function chatReply(text) {
+  let n = aiNorm(text).trim();
+  if (CW.help.test(n)) return { t: t('chatHelp') };
+  if (CW.undo.test(n)) { if (!undoS.length) return { t: t('chatNoUndo') }; restore(undoS, redoS); return { t: t('chatUndo') }; }
+  if (CW.redo.test(n)) { if (!redoS.length) return { t: t('chatNoRedo') }; restore(redoS, undoS); return { t: t('chatRedo') }; }
+  const cl = n.match(CW.clear);
+  if (cl) {
+    snapshot(); P.objects = P.objects.filter(o => o.d3); P.keys = []; P.charHidden = P.charGone = true; P.bgKind = 'plain'; P.length = Math.max(24, P.fps * 2);
+    selObj = null; chatRef = null; changed(true);
+    const rest = text.slice(text.length - (n.length - cl[0].length)).trim();
+    if (!rest) return { t: t('chatCleared') };
+    const r = chatReply(rest); return { ...r, t: t('chatCleared') + ' ' + r.t };
+  }
+  if (CW.faster.test(n) || CW.slower.test(n) || CW.longer.test(n)) {
+    if (!objs2().some(o => Object.keys(o.tracks || {}).length) && !P.keys.length) return { t: t('chatNoAnim') };
+    snapshot(); const k = CW.faster.test(n) ? 2 / 3 : 1.5; retimeAll(k); changed(true);
+    return { t: t(CW.faster.test(n) ? 'chatFaster' : 'chatSlower'), play: true };
+  }
+  const dm = n.match(CW.del);
+  if (dm) {
+    const f = chatFind(text.slice(dm[0].length) || text);
+    if (!f.objs.length && !f.char) return { t: t('chatNotFound'), bad: true };
+    snapshot(); const gone = new Set(f.objs);
+    P.objects = P.objects.filter(o => !gone.has(o)); for (const o of P.objects) if ([...gone].some(g => g.id === o.parent)) o.parent = null;
+    if (f.char) { P.charHidden = P.charGone = true; P.keys = []; }
+    if (selObj && !curObj()) selObj = null; chatRef = null; changed(true);
+    return { t: t('chatDeleted', { l: [...f.objs.map(objLabel), ...(f.char ? [t('character')] : [])].join(', ') }) };
+  }
+  const sm = n.match(CW.stop);
+  if (sm) {
+    const f = chatFind(text.slice(sm[0].length) || text);
+    if (!f.objs.length && !f.char) return { t: t('chatNotFound'), bad: true };
+    snapshot();
+    for (const o of f.objs) { Object.assign(o.base, OB().stateAt(o, frame)); o.tracks = {}; }
+    if (f.char && P.keys.length) { const q = poseAt(P, frame); P.keys = q ? [{ frame: 0, ease: 'smooth', pose: q }] : []; }
+    changed(true); return { t: t('chatStopped', { l: [...f.objs.map(objLabel), ...(f.char ? [t('character')] : [])].join(', ') }) };
+  }
+  const col = chatColor(n);
+  if (col && CW.recolor.test(n + ' ')) {
+    let f = chatFind(text);
+    if (!f.objs.length && curObj() && !curObj().d3) f = { objs: [curObj()] };
+    if (f.objs.length) {
+    snapshot();
+    for (const o of f.objs) { o.color = col; if (o.kind === 'sketch') o.strokes.forEach(s => { s.color = col; if (s.fill) s.fill = col; }); }
+    chatRef = f.objs[f.objs.length - 1].id; changed(true);
+    return { t: t('chatColor', { l: f.objs.map(objLabel).join(', ') }) };
+    }
+  }
+  // anything else goes to the trained scene AI
+  const seq = CW.then.test(n);
+  const sc = readScene(text);
+  if (!sc.objects?.length && !sc.background) return { t: sc.unknown?.length ? t('aiUnknown', { w: sc.unknown.join(', ') }) + ' ' + t('aiNone2') : t('aiNone2'), bad: true };
+  const empty = !objs2().length && P.charGone && !P.keys.length;
+  const at = empty ? 0 : seq ? P.length : 0;
+  // things already in the scene get the new motions instead of a second copy ("the cow jumps now")
+  const O = OB(), changedL = [], startEnd = [];
+  if (!empty) {
+    const taken = new Set();
+    sc.objects = sc.objects.filter(d => {
+      if (d.kind === 'character' || d.count > 1 || !(d.motions || []).length) return true;
+      if ((d.motions || []).some(m => m.target || m.to || O.REL.includes(m.type))) return true;
+      const f = chatFind(d.name || t('kind.' + d.kind)); const o = f.objs.find(x => !taken.has(x) && (x.kind === d.kind || (d.kind === 'thing' && x.kind === 'thing')));
+      if (!o) return true;
+      taken.add(o); changedL.push({ o, d }); return false;
+    });
+    if (changedL.length) snapshot();
+    for (const { o, d } of changedL) {
+      if (!seq) { Object.assign(o.base, O.stateAt(o, 0)); o.tracks = {}; }
+      if (d.color) o.color = d.color;
+      let f = at;
+      for (const m of d.motions) {
+        if (!(O.MOTIONS.includes(m.type) || O.ACTS.includes(m.type))) continue;
+        f = O.applyMotion(o, m.type, { start: f, fps: P.fps || 12, width: P.width, ctx, speed: m.speed, dir: m.dir, times: m.times, height: m.height === 'high' ? 210 : m.height === 'low' ? 70 : undefined });
+      }
+      startEnd.push(f); chatRef = o.id;
+    }
+    if (changedL.length) P.length = Math.min(600, Math.max(P.length, ...startEnd.map(f => f + Math.round((P.fps || 12) / 2))));
+  }
+  let r = null;
+  if (sc.objects.length || sc.background) {
+    if (changedL.length) undoS.pop();   // one undo step for the whole message
+    r = buildScene(sc, !empty, at);
+    if (r === 'long') return { t: t('aiLong'), bad: true };
+  } else changed(true);
+  const parts = [];
+  const desc = (o, mt, n) => (n > 1 ? n + '× ' : '') + objLabel(o) + (mt && mt.length ? ' (' + mt.map(m => motLabel(m.type)).join(', ') + ')' : '');
+  if (r?.objs?.length) parts.push(t('chatAdded', { l: r.objs.map(b => desc(b.o, b.mt, b.n)).join(', ') }));
+  if (r?.chars) parts.push(t('chatChar'));
+  if (changedL.length) parts.push(t('chatChanged', { l: changedL.map(({ o, d }) => desc(o, d.motions)).join(', ') }));
+  if (sc.background) parts.push(t('chatBg', { l: sc.background.kind && sc.background.kind !== 'color' ? t('bg.' + sc.background.kind) : sc.background.color || '' }));
+  if (r?.objs?.length) chatRef = r.objs[r.objs.length - 1].o.id;
+  if (sc.unknown?.length) parts.push(t('aiUnknown', { w: sc.unknown.slice(0, 6).join(', ') }));
+  return { t: parts.join(' ') || t('chatDone'), play: true, from: at };
 }
 
 function readScene(text) {
@@ -1222,16 +1392,6 @@ function readScene(text) {
     if (parts.length) sc = { background: null, unknown: [], objects: [{ kind: 'character', motions: parts.map(p => ({ type: p.label, speed: p.speed > 1 ? 'fast' : p.speed < 1 ? 'slow' : 'normal' })) }] };
   }
   return sc;
-}
-
-function runAI() {
-  const text = $('aiPrompt').value.trim(); if (!text) return;
-  const sc = readScene(text);
-  if (!sc.objects?.length && !sc.background) { msg(sc.unknown?.length ? t('aiUnknown', { w: sc.unknown.join(', ') }) + ' ' + t('aiNone2') : t('aiNone2')); return; }
-  const r = buildScene(sc, aiMode === 'add');
-  if (r === 'long') { msg(t('aiLong')); return; }
-  closeSheet(); play();
-  if (sc.unknown?.length) toast(t('aiUnknown', { w: sc.unknown.slice(0, 6).join(', ') }));
 }
 
 const SKY = ['sun', 'cloud', 'bird'], GROUND = ['tree', 'car', 'box'];
@@ -1300,10 +1460,10 @@ function planV2(built, ids, start, fps) {
   return end;
   function opt2(m, f) { return { start: f, fps, width: P.width, ctx, speed: m.speed, dir: m.dir, times: m.times, height: m.height === 'high' ? 210 : m.height === 'low' ? 70 : undefined }; }
 }
-function buildScene(sc, add) {
+function buildScene(sc, add, at) {
   const O = OB(), ai = window.Animator.ai, before = JSON.stringify(P);
   snapshot();
-  const start = add ? P.length : 0, objs = sc.objects || [];
+  const start = add ? (at ?? P.length) : 0, objs = sc.objects || [];
   // plan v2 (ids, places, timing, motions between objects) -> one shared timeline; older plans keep objects in parallel
   const v2 = objs.some(o => o.id || o.at || (o.motions || []).some(m => m.target || m.to || m.with || m.delay || m.duration || m.say || O.REL.includes(m.type)));
   const chars = objs.filter(o => o.kind === 'character'), others = objs.filter(o => o.kind !== 'character');
@@ -1318,10 +1478,11 @@ function buildScene(sc, add) {
     const CH = { chase: 'run', flee: 'run', follow: 'walk', go_to: 'walk', meet: 'walk', hug: 'cheer', talk: 'wave', look: 'idle', sleep: 'idle', eat: 'idle', push: 'punch', throw: 'punch', carry: 'walk' };
     const ms = (chars[0].motions || []).map(m => CH[m.type] ? { ...m, type: CH[m.type] } : m).filter(m => ai.labels.includes(m.type));
     const words = ms.map(m => (m.speed === 'fast' ? 'fast ' : m.speed === 'slow' ? 'slow ' : '') + m.type).join(' then ') || 'idle';
-    const last = add && P.keys.length ? P.keys[P.keys.length - 1] : null;
+    const append = add && start > 0 && P.keys.length && !P.charGone;   // "then the character..." continues; otherwise the character gets new moves
+    const last = append ? P.keys[P.keys.length - 1] : null;
     const g = ai.generateKeys(words, { startFrame: start + (last ? 6 : 0), x: last ? last.pose.x : (others.length ? 140 : 220), stage: aiStage ? P.width : 0 });
     if (!g.error) {
-      if (add) P.keys.push(...g.keys); else P.keys = g.keys;
+      if (append) P.keys.push(...g.keys); else P.keys = g.keys;
       sortKeys(); P.fps = g.fps; end = Math.max(end, g.length);
     }
   }
@@ -1369,6 +1530,7 @@ function buildScene(sc, add) {
   P.length = len; frame = start;
   selObj = P.objects.length && !chars.length ? P.objects[P.objects.length - 1].id : null;
   changed(true);
+  return { objs: built.filter(b => !b.c).map(b => ({ o: b.o, mt: b.mt, n: built.filter(x => x.d === b.d).length })), chars: chars.length };
 }
 
 let toastT;
@@ -1487,7 +1649,7 @@ function setTool(tl) {
   if (is3()) { v3?.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tl] || 'translate'); $('vpHint').textContent = t('hint3d'); }
   if (P) fit();
 }
-window.I18N?.onChange(() => setTool(tool));
+window.I18N?.onChange(() => { setTool(tool); if (chatEl() && !chatEl().hidden) renderChat(); });
 document.querySelectorAll('#tools [data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
 $('toolAdd').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.right + 4, r.top, addItems()); };
 for (const id of ['drawFill', 'drawSmooth']) $(id).onclick = e => e.currentTarget.setAttribute('aria-pressed', e.currentTarget.getAttribute('aria-pressed') !== 'true');

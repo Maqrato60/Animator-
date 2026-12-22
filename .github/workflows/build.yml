@@ -98,6 +98,8 @@ jobs:
     # publish only when the Windows and Android apps were built, so the latest release is never missing files
     if: ${{ !cancelled() && needs.windows.result == 'success' && needs.android.result == 'success' }}
     runs-on: ubuntu-latest
+    env:
+      HAS_RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN != '' }}
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -106,6 +108,23 @@ jobs:
       - run: ls -laR out
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSION }}
+          name: Animator ${{ env.VERSION }}
+          body: |
+            Android: Animator.apk
+            Windows: Animator-Setup.exe (installer, updates itself) or Animator-Portable.exe (no install)
+            iPhone (iOS 15+, iPhone 12 and newer): Animator-iPhone.ipa (unsigned, install with Sideloadly or AltStore)
+          files: out/*
+          fail_on_unmatched_files: false
+          make_latest: true
+      # Public download channel: the same files go to Maqrato60/Animator-releases (apps only, no code),
+      # so the code repository can be private. Needs the secret RELEASES_TOKEN (write access to that repository).
+      - name: Publish to the download channel
+        if: ${{ env.HAS_RELEASES_TOKEN == 'true' }}
+        uses: softprops/action-gh-release@v2
+        with:
+          repository: Maqrato60/Animator-releases
+          token: ${{ secrets.RELEASES_TOKEN }}
           tag_name: v${{ env.VERSION }}
           name: Animator ${{ env.VERSION }}
           body: |
