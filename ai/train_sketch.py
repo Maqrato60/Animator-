@@ -6,6 +6,7 @@ Checkpoint every --save-every steps; resumes by itself.
 import argparse, json, math, os, signal, time
 import numpy as np, torch
 import sketch_model as S
+from gpu_guard import Guard
 
 ap = argparse.ArgumentParser()
 ap.add_argument('data')
@@ -15,6 +16,8 @@ ap.add_argument('--lr', type=float, default=6e-4)
 ap.add_argument('--warmup', type=int, default=2000)
 ap.add_argument('--ckpt', default='')
 ap.add_argument('--save-every', type=int, default=1000)
+ap.add_argument('--gentle', action='store_true', help='protect the GPU: temperature guard (pause 73C, stop 80C) and a rest after each step')
+ap.add_argument('--rest', type=float, default=0.15, help='seconds of rest per step in --gentle mode')
 ap.add_argument('--small', action='store_true')
 ap.add_argument('--preview', default='', help='write a PNG grid of samples here at the end')
 args = ap.parse_args()
@@ -73,6 +76,7 @@ def main():
     print(f'{n} drawings, {len(cats)} categories, scale {scale:.2f}, params {sum(p.numel() for p in model.parameters()) / 1e6:.1f}M on {dev}', flush=True)
     t0, run = time.time(), None
     use_amp = dev == 'cuda'
+    guard = Guard(rest=args.rest, log=lambda s: print(s, flush=True)) if args.gentle and dev == 'cuda' else None
     while step < args.steps and not stop['now']:
         idx = rng.integers(0, n, args.batch)
         idx = np.array([i for i in idx if i not in held])
@@ -86,6 +90,8 @@ def main():
         loss, lo, lp = S.loss_fn(out.float(), x[:, 1:], mask, cfg['mix'])
         opt.zero_grad(set_to_none=True); loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0); opt.step(); step += 1
+        if guard and not guard.step():
+            stop['now'] = True
         run = loss.item() if run is None else 0.98 * run + 0.02 * loss.item()
         if step % 100 == 0:
             print(f'step {step} loss {run:.3f} (offset {lo:.3f} pen {lp:.3f}) {(time.time() - t0) / 100:.3f}s/step', flush=True); t0 = time.time()
