@@ -66,7 +66,7 @@ function sampleProject() {
 }
 
 function blankProject() {
-  const p = { format: 'animator/v1', name: t('untitled'), width: 640, height: 480, fps: 12, length: 24, loop: false, background: '#fbf7ef', skeleton: { bones: sortBones(defaultBones()) }, keys: [] };
+  const p = { format: 'animator/v1', name: t('untitled'), objects: [], charGone: true, charHidden: true, width: 640, height: 480, fps: 12, length: 24, loop: false, background: '#fbf7ef', skeleton: { bones: sortBones(defaultBones()) }, keys: [] };
   p.keys = [{ frame: 0, ease: 'smooth', pose: restPose(p) }];
   return p;
 }
@@ -188,7 +188,7 @@ function drawScene(ctx, p, pose, opts = {}) {
 let P, frame = 0, sel = 'hips', selObj = null, playing = false, onion = true, ik = false, clip = null;
 const OB = () => window.AnimObjects;
 const curObj = () => selObj && (P.objects || []).find(o => o.id === selObj);
-function fixProject(p) { p.objects = p.objects || []; p.bgKind = p.bgKind || 'plain'; p.charHidden = !!p.charHidden; return p; }
+function fixProject(p) { p.objects = p.objects || []; p.bgKind = p.bgKind || 'plain'; p.charHidden = !!p.charHidden; p.charGone = !!p.charGone; if (p.charGone) p.charHidden = true; return p; }
 const undoS = [], redoS = [];
 const cv = $('cv'), ctx = cv.getContext('2d');
 let scale = 1;
@@ -237,6 +237,7 @@ function draw() {
   const d = view.dpr, k = view.k;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.setTransform(d * k, 0, 0, d * k, d * view.ox, d * view.oy);
+  drawGrid(d, k);
   ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = 24 * d; ctx.shadowOffsetY = 6 * d; ctx.fillStyle = '#000'; ctx.fillRect(0, 0, P.width, P.height); ctx.restore();
   const pose = poseAt(P, frame);
   ctx.save(); ctx.beginPath(); ctx.rect(0, 0, P.width, P.height); ctx.clip();
@@ -260,31 +261,37 @@ function draw() {
   const o = curObj();
   if (o) {
     const fr = OB().frameOf(ctx, o, OB().stateAt(o, frame)), c = fr.corners;
-    ctx.strokeStyle = '#ff4f2e'; ctx.lineWidth = 2 * hs; ctx.setLineDash([6 * hs, 4 * hs]);
+    ctx.strokeStyle = '#ffa028'; ctx.lineWidth = 2 * hs; ctx.setLineDash([6 * hs, 4 * hs]);
     ctx.beginPath(); c.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.stroke(); ctx.setLineDash([]);
     const top = [(c[0][0] + c[1][0]) / 2, (c[0][1] + c[1][1]) / 2];
     ctx.beginPath(); ctx.moveTo(top[0], top[1]); ctx.lineTo(fr.rot[0], fr.rot[1]); ctx.stroke();
     for (const [x, y, sq] of [[fr.rot[0], fr.rot[1], 0], [fr.scale[0], fr.scale[1], 1]]) {
       ctx.beginPath(); sq ? ctx.rect(x - 7 * hs, y - 7 * hs, 14 * hs, 14 * hs) : ctx.arc(x, y, 8 * hs, 0, TAU);
-      ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#ff4f2e'; ctx.lineWidth = 3 * hs; ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.fill(); ctx.strokeStyle = '#ffa028'; ctx.lineWidth = 3 * hs; ctx.stroke();
     }
   }
   if (!o && !P.charHidden) for (const b of P.skeleton.bones) {
     const w = W[b.id], isSel = b.id === sel;
     if (b.id === 'hips') {
       const s = (isSel ? 10 : 8) * hs;
-      ctx.fillStyle = isSel ? '#ff4f2e' : '#fff'; ctx.strokeStyle = '#15151a'; ctx.lineWidth = 2 * hs;
+      ctx.fillStyle = isSel ? '#ffa028' : '#fff'; ctx.strokeStyle = '#15151a'; ctx.lineWidth = 2 * hs;
       ctx.fillRect(w.x0 - s, w.y0 - s, s * 2, s * 2); ctx.strokeRect(w.x0 - s, w.y0 - s, s * 2, s * 2);
       continue;
     }
     if (!b.len) continue;
     ctx.beginPath(); ctx.arc(w.x1, w.y1, (isSel ? 9 : 6) * hs, 0, TAU);
-    ctx.fillStyle = isSel ? '#ff4f2e' : '#fff'; ctx.fill();
+    ctx.fillStyle = isSel ? '#ffa028' : '#fff'; ctx.fill();
     ctx.lineWidth = 2 * hs; ctx.strokeStyle = '#15151a'; ctx.stroke();
   }
-  const kf = curKeys().some(k => k.frame === frame);
-  ctx.font = `700 ${13 * hs}px Manrope, sans-serif`; ctx.fillStyle = kf ? '#ff4f2e' : 'rgba(0,0,0,.45)';
-  ctx.fillText(kf ? t('keyframe') : t('inbetween'), 12 * hs, 22 * hs);
+  drawSketch(hs);
+  // Blender-style overlay text: (frame) object · key state
+  const kf = curKeys().some(k => k.frame === frame), on = curObj();
+  const label = `(${frame + 1}) ${on ? objName(on) : P.charGone ? P.name || '' : t('character')} · ${kf ? t('keyframe') : t('inbetween')}`;
+  ctx.save(); ctx.setTransform(d, 0, 0, d, 0, 0); ctx.font = '600 12px "Segoe UI", system-ui, sans-serif';
+  ctx.fillStyle = kf ? '#ffbe33' : '#e6e6e6'; ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 3;
+  ctx.fillText(label, 10, ($('vpHdr')?.offsetHeight || 0) + 20);
+  if (!P.objects.length && P.charGone && !sketch) { ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(255,255,255,.75)'; ctx.font = '600 14px "Segoe UI", system-ui, sans-serif'; ctx.shadowBlur = 0; ctx.fillStyle = '#6b6a72'; ctx.fillText(t('emptyHint'), view.ox + P.width * k / 2, view.oy + P.height * k / 2); }
+  ctx.restore();
 }
 
 // ---- pointer editing ----
@@ -384,9 +391,10 @@ function solveIK(q, Wd, upper, lower, pt) {
 const view = { z: 1, x: 0, y: 0, k: 1, ox: 0, oy: 0, dpr: 1 };
 function viewBase() {
   const r = $('stage').getBoundingClientRect();
-  const s0 = Math.max(0.05, Math.min((r.width - 24) / P.width, (r.height - 24) / P.height));
+  const top = $('vpHdr')?.offsetHeight || 0, h = r.height - top;
+  const s0 = Math.max(0.05, Math.min((r.width - 24) / P.width, (h - 24) / P.height));
   const k = s0 * view.z;
-  return { r, k, ox: (r.width - P.width * k) / 2, oy: (r.height - P.height * k) / 2 };
+  return { r, k, ox: (r.width - P.width * k) / 2, oy: top + (h - P.height * k) / 2 };
 }
 function zoomAt(mx, my, factor) {
   const b = viewBase(), ox = b.ox + view.x, oy = b.oy + view.y;
@@ -482,7 +490,7 @@ const css = v => { const now = performance.now(); if (now - cssT > 1000) { for (
 function dsRows() {
   const rows = [{ id: '*', name: t('dsSummary'), frames: [] }];
   const all = new Set();
-  if (!P.charHidden || P.keys.length > 1) { const fr = P.keys.map(k => k.frame); fr.forEach(f => all.add(f)); rows.push({ id: '', name: t('character'), frames: fr, color: '#1f7a8c' }); }
+  if (!P.charGone && (!P.charHidden || P.keys.length > 1)) { const fr = P.keys.map(k => k.frame); fr.forEach(f => all.add(f)); rows.push({ id: '', name: t('character'), frames: fr, color: '#1f7a8c' }); }
   for (const o of [...P.objects].reverse()) { const fr = OB().keyFrames(o); fr.forEach(f => all.add(f)); rows.push({ id: o.id, name: objName(o), frames: fr, color: o.color }); }
   rows[0].frames = [...all].sort((a, b) => a - b);
   return rows;
@@ -490,7 +498,7 @@ function dsRows() {
 const fx = f => nameW() + f * DS.fw + DS.fw / 2 - DS.sx;
 const xf = x => Math.round((x - nameW() + DS.sx - DS.fw / 2) / DS.fw);
 function dsSize() {
-  const rows = dsRows().length, h = DS.mode === 'graph' ? 230 : Math.max(84, Math.min(240, RULER + rows * ROWH + 6));
+  const rows = dsRows().length, big = document.body.classList.contains('ws-anim'), h = big ? Math.max(260, Math.round(innerHeight * 0.42)) : DS.mode === 'graph' ? 230 : Math.max(84, Math.min(240, RULER + rows * ROWH + 6));
   const dpr = window.devicePixelRatio || 1, w = dcv.clientWidth || 300;
   if (dcv.height !== Math.round(h * dpr) || dcv.width !== Math.round(w * dpr)) { dcv.style.height = h + 'px'; dcv.width = Math.round(w * dpr); dcv.height = Math.round(h * dpr); }
   return { w, h, dpr };
@@ -501,13 +509,13 @@ function drawDope() {
   clampScroll(w);
   c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
   const ink = css('--ink'), mute = css('--mute'), chip = css('--chip'), line = css('--line'), panel = css('--panel');
-  c.font = '700 11px Manrope, sans-serif'; c.textBaseline = 'middle';
+  c.font = '600 11px "Segoe UI", system-ui, sans-serif'; c.textBaseline = 'middle';
   // frame stripes and the end of the animation
   const f0 = Math.max(0, xf(NW) - 1), f1 = Math.min(P.length + 40, xf(w) + 1);
   for (let f = f0; f <= f1; f++) {
     const x = fx(f) - DS.fw / 2;
     if (f >= P.length) { c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(x, RULER, DS.fw + 1, h); continue; }
-    if (Math.floor(f / 5) % 2) { c.fillStyle = chip; c.fillRect(x, RULER, DS.fw, h); }
+    if (Math.floor(f / 5) % 2) { c.fillStyle = 'rgba(255,255,255,.04)'; c.fillRect(x, RULER, DS.fw, h); }
   }
   if (DS.mode === 'graph') drawGraph(c, w, h); else drawKeysRows(c, w, h);
   // ruler
@@ -518,7 +526,7 @@ function drawDope() {
   // playhead
   const px = fx(frame);
   if (px > NW - 2) {
-    c.fillStyle = '#ff4f2e'; c.fillRect(px - 1, RULER, 2, h);
+    c.fillStyle = '#4772b3'; c.fillRect(px - 1, RULER, 2, h);
     const lbl = String(frame + 1), lw = c.measureText(lbl).width + 10;
     c.beginPath(); c.roundRect(px - lw / 2, 2, lw, RULER - 5, 5); c.fill(); c.fillStyle = '#fff'; c.fillText(lbl, px, RULER / 2);
   }
@@ -527,7 +535,7 @@ function drawDope() {
   c.textAlign = 'left'; c.fillStyle = mute;
   c.fillText(DS.mode === 'graph' ? t('graph') : t('dope'), 8, RULER / 2);
   if (DS.mode === 'graph') drawGraphNames(c, NW, h); else drawRowNames(c, NW, h);
-  if (DS.box) { const b = DS.box; c.strokeStyle = '#ff4f2e'; c.setLineDash([4, 3]); c.strokeRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0)); c.setLineDash([]); }
+  if (DS.box) { const b = DS.box; c.strokeStyle = '#ffa028'; c.setLineDash([4, 3]); c.strokeRect(Math.min(b.x0, b.x1), Math.min(b.y0, b.y1), Math.abs(b.x1 - b.x0), Math.abs(b.y1 - b.y0)); c.setLineDash([]); }
 }
 function diamond(c, x, y, r, fill, stroke) { c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); c.fillStyle = fill; c.fill(); if (stroke) { c.strokeStyle = stroke; c.lineWidth = 1.5; c.stroke(); } }
 function drawKeysRows(c, w, h) {
@@ -535,13 +543,13 @@ function drawKeysRows(c, w, h) {
   rows.forEach((r, i) => {
     const y = RULER + i * ROWH - DS.sy + ROWH / 2; if (y < RULER || y > h + ROWH) return;
     const on = (r.id === '' && !selObj) || r.id === selObj;
-    if (on && r.id !== '*') { c.fillStyle = 'rgba(255,79,46,.10)'; c.fillRect(nameW(), y - ROWH / 2, w, ROWH); }
+    if (on && r.id !== '*') { c.fillStyle = 'rgba(71,114,179,.22)'; c.fillRect(nameW(), y - ROWH / 2, w, ROWH); }
     c.fillStyle = css('--line'); c.fillRect(nameW(), y + ROWH / 2 - 1, w, 1);
     for (const f of r.frames) {
       const s = r.id !== '*' && DS.sel.has(r.id + ':' + f), ff = s ? f + d : f, x = fx(ff);
       if (x < nameW() - 6 || x > w + 6) continue;
       const sum = r.id === '*';
-      diamond(c, x, y, sum ? 6 : 7, s ? '#ff4f2e' : sum ? css('--mute') : (r.color || '#ffc23d'), s ? '#fff' : css('--ink'));
+      diamond(c, x, y, sum ? 6 : 7, s ? '#ffbe33' : sum ? css('--mute') : (r.color || '#ffc23d'), s ? '#fff' : css('--ink'));
     }
   });
 }
@@ -549,8 +557,8 @@ function drawRowNames(c, NW, h) {
   dsRows().forEach((r, i) => {
     const y = RULER + i * ROWH - DS.sy + ROWH / 2; if (y < RULER || y > h + ROWH) return;
     const on = (r.id === '' && !selObj) || r.id === selObj;
-    c.fillStyle = on && r.id !== '*' ? '#ff4f2e' : r.id === '*' ? css('--mute') : css('--ink');
-    if (r.color) { c.fillStyle = r.color; c.fillRect(8, y - 5, 10, 10); c.fillStyle = on ? '#ff4f2e' : css('--ink'); }
+    c.fillStyle = on && r.id !== '*' ? '#ffa028' : r.id === '*' ? css('--mute') : css('--ink');
+    if (r.color) { c.fillStyle = r.color; c.fillRect(8, y - 5, 10, 10); c.fillStyle = on ? '#ffa028' : css('--ink'); }
     let name = r.name; while (c.measureText(name).width > NW - 32 && name.length > 2) name = name.slice(0, -2) + '…';
     c.fillText(name, r.color ? 24 : 8, y);
   });
@@ -692,7 +700,8 @@ function jumpKey(dir) {
   if (n != null) goto(n);
 }
 function bkeys(e) {
-  if (e.target.matches('input,select,textarea') || $('sheet').classList.contains('open')) return false;
+  if (e.target.matches('input,select,textarea') || $('sheet').classList.contains('open') || menuEl) return false;
+  if (toolKeys(e)) return true;
   const k = e.key.toLowerCase(), m = e.ctrlKey || e.metaKey;
   if (modal) {
     if (k === 'escape') endModal(false); else if (k === 'enter') endModal(true);
@@ -706,12 +715,14 @@ function bkeys(e) {
   if (k === 'i' && e.altKey) { $('delKey').click(); return true; }
   if (k === 'i') { const o = curObj(); if (o) { snapshot(); OB().keyAll(o, frame); changed(); } else $('addKey').click(); return true; }
   if (k === 'd' && e.shiftKey) { if (curObj()) { $('objDup').click(); startModal('move'); } return true; }
-  if (k === 'x' || k === 'delete') { if (deleteSelectedKeys()) return true; if (curObj()) { $('objDel').click(); return true; } if (k === 'delete') $('delKey').click(); return true; }
-  if (k === 'h' && e.altKey) { snapshot(); P.objects.forEach(o => o.hidden = false); P.charHidden = false; changed(); return true; }
-  if (k === 'h') { const o = curObj(); snapshot(); if (o) o.hidden = !o.hidden; else P.charHidden = !P.charHidden; changed(); return true; }
+  if (k === 'x' || k === 'delete') { if (deleteSelectedKeys()) return true; deleteSelected(); return true; }
+  if (k === 'h' && e.altKey) { snapshot(); P.objects.forEach(o => o.hidden = false); P.charHidden = !!P.charGone; changed(); return true; }
+  if (k === 'h') { const o = curObj(); snapshot(); if (o) o.hidden = !o.hidden; else if (!P.charGone) P.charHidden = !P.charHidden; changed(); return true; }
   if (k === 'arrowup') { jumpKey(1); return true; }
   if (k === 'arrowdown') { jumpKey(-1); return true; }
-  if (k === 'home' && e.shiftKey) { resetView(); return true; }
+  if (k === 'home') { resetView(); return true; }
+  if (k === 'a' && e.shiftKey) { addMenuAt(); return true; }
+  if (k === 'p' && !e.shiftKey && !e.altKey) { setTool(tool === 'draw' ? 'move' : 'draw'); return true; }
   if (k === 'tab') { $('dsMode').click(); return true; }
   return false;
 }
@@ -879,7 +890,7 @@ $('expBtn').onclick = () => { stop(); sheet(t('export'), [
   ['vid', t('vid'), t('vidSub')],
   ['bake', t('bake'), t('bakeSub')]
 ]); };
-$('fileBtn').onclick = () => { stop(); sheet(t('file'), [
+const fileSheet = () => { stop(); sheet(t('file'), [
   ['save', t('save'), t('saveSub')],
   ['open', t('open'), t('openSub')],
   ['copy', t('copy'), t('copySub')],
@@ -888,6 +899,8 @@ $('fileBtn').onclick = () => { stop(); sheet(t('file'), [
 ]); };
 $('shBody').addEventListener('click', e => {
   const b = e.target.closest('button[data-a]'); if (!b) return;
+  if (b.dataset.a.startsWith('emo:')) { addThing(b.dataset.a.slice(4), ''); return; }
+  if (b.dataset.a === 'emoAdd') { addTyped(); return; }
   if (b.dataset.a.startsWith('obj:')) { const k = b.dataset.a.slice(4); if (k === 'image') { pendingImg = 'new'; closeSheet(); $('imgFile').click(); } else addObject(k); return; }
   ({ gif: () => exportGif(1), gifS: () => exportGif(0.5), vid: exportVideo, bake: exportBake, save: saveProject, open: () => $('openFile').click(),
      copy: copyProject, sample: () => load(sampleProject()), new: () => load(blankProject()) })[b.dataset.a]();
@@ -1022,11 +1035,11 @@ const EYE_OFF = '<svg class="i" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1
 const objName = o => o.name && o.name !== o.kind ? o.name : (o.kind === 'text' ? (o.text || t('kind.text')) : t('kind.' + o.kind));
 function renderLayers() {
   const el = $('layers'); if (!el) return;
-  const rows = [...P.objects].reverse().map(o => `<div class="lay${o.id === selObj ? ' on' : ''}${o.hidden ? ' off' : ''}" role="option" aria-selected="${o.id === selObj}" data-id="${o.id}"><i class="sw" style="background:${esc(o.color)}"></i><span>${esc(objName(o))}</span><button data-eye="${o.id}" aria-label="${t('hide')}">${o.hidden ? EYE_OFF : EYE}</button></div>`);
+  const rows = [...P.objects].reverse().map(o => `<div class="lay${o.id === selObj ? ' on' : ''}${o.hidden ? ' off' : ''}" role="option" aria-selected="${o.id === selObj}" data-id="${o.id}">${o.kind === 'thing' && o.emoji ? `<i class="sw emo1">${esc(o.emoji)}</i>` : `<i class="sw" style="background:${esc(o.color)}"></i>`}<span>${esc(objName(o))}</span><button data-eye="${o.id}" aria-label="${t('hide')}">${o.hidden ? EYE_OFF : EYE}</button></div>`);
   const ch = `<div class="lay${!selObj ? ' on' : ''}${P.charHidden ? ' off' : ''}" role="option" aria-selected="${!selObj}" data-id=""><i class="sw" style="background:#1f7a8c"></i><span>${t('character')}</span><button data-eye="" aria-label="${t('hide')}">${P.charHidden ? EYE_OFF : EYE}</button></div>`;
   // the character sits between the objects behind it and those in front
   const front = rows.filter((_, i) => P.objects[P.objects.length - 1 - i].z >= 0), back = rows.filter((_, i) => P.objects[P.objects.length - 1 - i].z < 0);
-  el.innerHTML = front.join('') + ch + back.join('');
+  el.innerHTML = front.join('') + (P.charGone ? '' : ch) + back.join('');
   const o = curObj(), i = o ? P.objects.indexOf(o) : -1;
   $('objUp').disabled = !o || i === P.objects.length - 1; $('objDown').disabled = !o || i === 0; $('objDel').disabled = !o; $('objDup').disabled = !o;
 }
@@ -1046,7 +1059,7 @@ function addObject(kind, extra = {}) {
   P.objects.push(o); selObj = o.id; closeSheet(); changed();
   return o;
 }
-$('addObj').onclick = () => { stop(); sheet(t('addObj'), OB().KINDS.map(k => ['obj:' + k, t('kind.' + k), t('kindSub.' + k)])); };
+$('addObj').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.left - 200, r.bottom + 2, addItems()); };
 $('objDel').onclick = () => { const o = curObj(); if (!o) return; snapshot(); P.objects = P.objects.filter(x => x !== o); selObj = null; changed(); };
 $('objDup').onclick = () => { const o = curObj(); if (!o) return; snapshot(); const c = clone(o); c.id = OB().make(o.kind).id; c.base.x += 30; c.base.y += 20; for (const p of ['x', 'y']) for (const k of c.tracks[p] || []) k.v += p === 'x' ? 30 : 20; P.objects.splice(P.objects.indexOf(o) + 1, 0, c); selObj = c.id; changed(); };
 const reorder = d => { const o = curObj(); if (!o) return; const i = P.objects.indexOf(o), j = i + d; if (j < 0 || j >= P.objects.length) return; snapshot(); [P.objects[i], P.objects[j]] = [P.objects[j], P.objects[i]]; changed(); };
@@ -1073,7 +1086,9 @@ const toUI = (p, v) => p === 'sx' || p === 'sy' || p === 'op' ? Math.round(v * 1
 const fromUI = (p, v) => p === 'sx' || p === 'sy' || p === 'op' ? v / 100 : v;
 function syncObjPanel() {
   const o = curObj();
-  $('objPanel').hidden = !o; $('charPanel').hidden = !!o;
+  $('objPanel').hidden = !o; $('charPanel').hidden = !!o || P.charGone; $('inbPanel').hidden = !!o || P.charGone;
+  let en = $('emptyNote'); if (!en) { en = document.createElement('p'); en.id = 'emptyNote'; en.className = 'note'; en.style.padding = '8px'; $('paneObj').prepend(en); }
+  en.hidden = !!o || !P.charGone; en.textContent = t('emptyHint');
   if (!o) return;
   const st = OB().stateAt(o, frame);
   for (const p in PROP_IN) { const el = $(PROP_IN[p]); if (document.activeElement !== el) el.value = toUI(p, st[p]); }
@@ -1273,8 +1288,8 @@ function buildScene(sc, add) {
   // plan v2 (ids, places, timing, motions between objects) -> one shared timeline; older plans keep objects in parallel
   const v2 = objs.some(o => o.id || o.at || (o.motions || []).some(m => m.target || m.to || m.with || m.delay || m.duration || m.say || O.REL.includes(m.type)));
   const chars = objs.filter(o => o.kind === 'character'), others = objs.filter(o => o.kind !== 'character');
-  if (!add) { P.objects = []; P.loop = false; P.charHidden = !chars.length; P.bgKind = 'plain'; }
-  else if (chars.length) P.charHidden = false;
+  if (!add) { P.objects = []; P.loop = false; P.charHidden = P.charGone = !chars.length; P.bgKind = 'plain'; }
+  else if (chars.length) P.charHidden = P.charGone = false;
   if (sc.background) {
     if (sc.background.kind === 'color' || !O.BGS.includes(sc.background.kind)) { P.bgKind = 'plain'; if (sc.background.color) P.background = sc.background.color; }
     else P.bgKind = sc.background.kind;
@@ -1344,6 +1359,244 @@ function toast(text) {
   el.textContent = text; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 6000);
 }
 $('aiBtn').onclick = openAI;
+
+// ---- Blender-like shell: menus, toolbar, drawing your own shapes, add menu (Shift+A) ----
+let menuEl = null, menuBtn = null;
+function closeMenu() { if (!menuEl) return; menuEl.remove(); menuEl = null; if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false'); menuBtn = null; }
+function openMenu(x, y, items, btn) {
+  closeMenu(); if (playing) stop();
+  const m = document.createElement('div'); m.className = 'menu'; m.setAttribute('role', 'menu');
+  m.innerHTML = items.map((it, i) => it === '-' ? '<div class="ms"></div>' : it.h ? `<div class="mh">${esc(it.h)}</div>`
+    : `<button role="menuitem" data-i="${i}"${it.off ? ' disabled' : ''}><span class="ic">${it.ic || ''}</span>${esc(it.l)}${it.k ? `<span class="k">${esc(it.k)}</span>` : ''}</button>`).join('');
+  document.body.append(m); menuEl = m; menuBtn = btn || null;
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + 'px'; m.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 4)) + 'px';
+  m.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (!b) return; const it = items[+b.dataset.i]; closeMenu(); it.a(); });
+  if (btn) btn.setAttribute('aria-expanded', 'true');
+  m.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+}
+addEventListener('pointerdown', e => { if (menuEl && !menuEl.contains(e.target) && !e.target.closest('.mb')) closeMenu(); }, true);
+addEventListener('keydown', e => {
+  if (!menuEl) return;
+  const bs = [...menuEl.querySelectorAll('button:not(:disabled)')], i = bs.indexOf(document.activeElement);
+  if (e.key === 'Escape') closeMenu();
+  else if (e.key === 'ArrowDown') bs[(i + 1) % bs.length]?.focus();
+  else if (e.key === 'ArrowUp') bs[(i - 1 + bs.length) % bs.length]?.focus();
+  else return;
+  e.preventDefault(); e.stopImmediatePropagation();
+}, true);
+const ICON = { ball: '●', box: '■', star: '★', triangle: '▲', heart: '♥', sun: '☀', cloud: '☁', tree: '♣', bird: '🐦', fish: '🐟', car: '🚗', text: 'T', image: '🖼' };
+const charThere = () => !P.charGone;
+function addItems(at) {
+  const k = kind => ({ l: t('kind.' + kind), ic: ICON[kind], a: () => kind === 'image' ? (pendingImg = 'new', $('imgFile').click()) : addObject(kind, placeAt(kind, at)) });
+  return [
+    { h: t('addHdr.shape') }, ...['ball', 'box', 'star', 'triangle', 'heart'].map(k),
+    { h: t('addHdr.nature') }, ...['sun', 'cloud', 'tree'].map(k),
+    { h: t('addHdr.more') }, ...['bird', 'fish', 'car'].map(k),
+    '-', k('text'), k('image'), { l: t('addEmoji'), ic: '🙂', a: openEmoji },
+    { l: t('addChar'), ic: '🧍', off: charThere(), a: addChar },
+    '-', { h: t('addHdr.own') }, { l: t('addDraw'), ic: '✏️', k: 'P', a: () => setTool('draw') }, { l: t('addPen'), ic: '✒️', a: () => setTool('pen') }
+  ];
+}
+// Shift+A over the stage puts the new thing under the mouse
+function placeAt(kind, at) {
+  if (!at || ['sun', 'cloud', 'bird', 'tree', 'car', 'box'].includes(kind)) return {};
+  return { x: Math.round(at.x), y: Math.round(at.y) };
+}
+let overStage = false;
+cv.addEventListener('pointerenter', () => overStage = true); cv.addEventListener('pointerleave', () => overStage = false);
+function addMenuAt() {
+  const r = cv.getBoundingClientRect(), at = overStage ? { ...mouse } : null;
+  const x = overStage ? r.left + mouse.x * view.k + view.ox : r.left + 60, y = overStage ? r.top + mouse.y * view.k + view.oy : r.top + 40;
+  openMenu(x, y, addItems(at && at.x > 0 && at.y > 0 && at.x < P.width && at.y < P.height ? at : null));
+}
+function addChar() {
+  snapshot(); P.charGone = false; P.charHidden = false;
+  if (!P.keys.length) P.keys = [{ frame: 0, ease: 'smooth', pose: restPose(P) }];
+  selObj = null; changed(true);
+}
+function deleteSelected() {
+  const o = curObj();
+  if (o) { $('objDel').click(); return; }
+  if (P.charGone) return;
+  snapshot(); P.charGone = true; P.charHidden = true; changed(true);
+}
+// any thing: an emoji, or a name the AI's dictionary knows (krowa -> 🐄)
+const EMOJIS = '🐱 🐶 🐭 🐰 🦊 🐻 🐼 🐨 🐯 🦁 🐮 🐷 🐸 🐵 🐔 🐧 🦆 🦉 🐴 🦄 🐝 🦋 🐌 🐞 🐢 🐍 🐙 🐬 🐳 🦈 🦖 🐉 🌵 🌲 🌸 🌻 🍎 🍌 🍕 🍩 🎂 ⚽ 🏀 🎈 🎁 ⚡ 🔥 💧 ❄️ 🌈 🌙 🚀 ✈️ 🚁 🚂 🚲 🏠 🏰 ⛵ 👻 👽 🤖 🎃 👑 💎 🔔 🎸 ❤️'.split(' ');
+function openEmoji() {
+  sheet(t('emojiT'), []);
+  $('shBody').innerHTML = `<div style="grid-column:1/-1;display:flex;gap:6px"><input id="emojiIn" placeholder="${esc(t('emojiPh'))}" aria-label="${esc(t('emojiPh'))}"><button data-a="emoAdd" class="pri">${esc(t('emojiAdd'))}</button></div>
+    <div class="emo" style="grid-column:1/-1">${EMOJIS.map(e => `<button data-a="emo:${e}" aria-label="${e}">${e}</button>`).join('')}</div>`;
+  $('emojiIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); addTyped(); } });
+  setTimeout(() => $('emojiIn')?.focus(), 50);
+}
+function addTyped() {
+  const v = ($('emojiIn')?.value || '').trim(); if (!v) return;
+  const em = v.match(/\p{Extended_Pictographic}(\uFE0F|\u200D\p{Extended_Pictographic})*/u)?.[0];
+  if (em) return addThing(em, v.replace(em, '').trim());
+  const w = v.toLowerCase(), found = window.AnimatorSceneAI?.findEmoji?.(w) || window.AnimatorSceneAI?.findEmoji?.(w.split(/\s+/)[0]);
+  addThing(found || null, v);
+}
+function addThing(emoji, name) {
+  const o = addObject('thing', { text: name || undefined });
+  o.emoji = emoji; o.name = name || ''; o.color = '#9775fa';
+  if (!emoji) o.text = name;
+  o.base.y = OB().FLOOR - OB().half(o, ctx)[1]; changed();
+}
+
+// tools on the left: move / rotate / scale act on objects; pencil and pen make new shapes
+let tool = 'move', sketch = null;
+function setTool(tl) {
+  if (sketch && tl !== tool) sketch = null;
+  tool = tl; closeMenu();
+  for (const b of document.querySelectorAll('#tools [data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === tl);
+  const drawing = tl === 'draw' || tl === 'pen';
+  $('drawOpts').hidden = !drawing;
+  $('modeLbl').textContent = drawing ? t(tl === 'draw' ? 'addDraw' : 'addPen') : t('modeObj');
+  $('vpHint').textContent = drawing ? t(tl === 'draw' ? 'modeDraw' : 'modePen') : '';
+  cv.style.cursor = drawing ? 'crosshair' : '';
+  if (P) fit();
+}
+window.I18N?.onChange(() => setTool(tool));
+document.querySelectorAll('#tools [data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+$('toolAdd').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.right + 4, r.top, addItems()); };
+for (const id of ['drawFill', 'drawSmooth']) $(id).onclick = e => e.currentTarget.setAttribute('aria-pressed', e.currentTarget.getAttribute('aria-pressed') !== 'true');
+function toolKeys(e) {
+  if (tool !== 'draw' && tool !== 'pen') return false;
+  if (e.key === 'Escape') { if (sketch) { sketch = null; draw(); } else setTool('move'); return true; }
+  if (e.key === 'Enter' && tool === 'pen' && sketch) { finishSketch(false); return true; }
+  if (e.key === 'Backspace' && tool === 'pen' && sketch) { sketch.pts.pop(); if (!sketch.pts.length) sketch = null; draw(); return true; }
+  return false;
+}
+cv.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || modal) return;
+  const pt = toProj(e);
+  if (tool === 'draw') {
+    e.stopImmediatePropagation(); sketch = { pts: [[pt.x, pt.y]], k: pt.k }; cv.setPointerCapture(e.pointerId); draw(); return;
+  }
+  if (tool === 'pen') {
+    e.stopImmediatePropagation();
+    if (sketch && sketch.pts.length >= 3) { const [x0, y0] = sketch.pts[0]; if (Math.hypot(pt.x - x0, pt.y - y0) < 12 * pt.k) { finishSketch(true); return; } }
+    if (!sketch) sketch = { pts: [], k: pt.k, pen: true };
+    sketch.pts.push([pt.x, pt.y]); draw(); return;
+  }
+  if (tool === 'rotate' || tool === 'scale') {
+    const hitO = hitObjects(pt, true) || hitObjects(pt, false); if (!hitO) return;
+    e.stopImmediatePropagation(); selObj = hitO.id; snapshot();
+    const c = OB().worldPoint(hitO, frame);
+    drag = { obj: hitO, mode: tool === 'rotate' ? 'rot' : 'scale', st: OB().stateAt(hitO, frame), c, last: pt, d0: Math.hypot(pt.x - c.x, pt.y - c.y) || 1, a0: Math.atan2(pt.y - c.y, pt.x - c.x) };
+    cv.setPointerCapture(e.pointerId); changed();
+  }
+}, true);
+cv.addEventListener('pointermove', e => {
+  if (!sketch) return;
+  const pt = toProj(e);
+  if (sketch.pen) { sketch.hover = [pt.x, pt.y]; draw(); return; }
+  if (!(e.buttons & 1)) return;
+  const [lx, ly] = sketch.pts[sketch.pts.length - 1];
+  if (Math.hypot(pt.x - lx, pt.y - ly) > 1.5 * pt.k) { sketch.pts.push([pt.x, pt.y]); draw(); }
+  e.stopImmediatePropagation();
+}, true);
+cv.addEventListener('pointerup', e => {
+  if (!sketch || sketch.pen) return;
+  const p = sketch.pts, [x0, y0] = p[0], [x1, y1] = p[p.length - 1];
+  let len = 0; for (let i = 1; i < p.length; i++) len += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+  if (len < 4 * sketch.k) { sketch = null; draw(); return; }
+  finishSketch(p.length > 8 && Math.hypot(x1 - x0, y1 - y0) < Math.max(24 * sketch.k, len * 0.08));
+}, true);
+cv.addEventListener('dblclick', () => { if (tool === 'pen' && sketch) { sketch.pts.pop(); finishSketch(false); } });
+// fewer points, same shape (Ramer-Douglas-Peucker)
+function simplify(pts, eps) {
+  if (pts.length < 3) return pts;
+  const [a, b] = [pts[0], pts[pts.length - 1]]; let md = 0, mi = 0;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x, y] = pts[i], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy);
+    const d = l < 1e-6 ? Math.hypot(x - a[0], y - a[1]) : Math.abs(dy * x - dx * y + b[0] * a[1] - b[1] * a[0]) / l;
+    if (d > md) { md = d; mi = i; }
+  }
+  if (md <= eps) return [a, b];
+  return [...simplify(pts.slice(0, mi + 1), eps).slice(0, -1), ...simplify(pts.slice(mi), eps)];
+}
+function finishSketch(closed) {
+  const s = sketch; sketch = null;
+  let pts = s.pen ? s.pts : simplify(s.pts, 1.2 * s.k);
+  if (closed && !s.pen && pts.length > 3) pts = pts.slice(0, -1);
+  if (pts.length < 2) { draw(); return; }
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const cx = Math.round((Math.min(...xs) + Math.max(...xs)) / 2), cy = Math.round((Math.min(...ys) + Math.max(...ys)) / 2);
+  snapshot();
+  const o = OB().make('path', { x: cx, y: cy, color: $('drawColor').value });
+  Object.assign(o, { name: '', pts: pts.map(([x, y]) => [+(x - cx).toFixed(1), +(y - cy).toFixed(1)]), closed, fill: closed && $('drawFill').getAttribute('aria-pressed') === 'true', lw: Math.max(1, Math.min(60, +$('drawW').value || 6)), smooth: !s.pen && $('drawSmooth').getAttribute('aria-pressed') === 'true' });
+  P.objects.push(o); selObj = o.id; changed();
+}
+function drawSketch(hs) {
+  if (!sketch) return;
+  const p = sketch.pts; if (!p.length) return;
+  ctx.save(); ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.strokeStyle = $('drawColor').value; ctx.lineWidth = Math.max(1, +$('drawW').value || 6);
+  ctx.beginPath(); p.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+  if (sketch.pen && sketch.hover) ctx.lineTo(...sketch.hover);
+  ctx.stroke();
+  if (sketch.pen) for (const [i, [x, y]] of p.entries()) { ctx.beginPath(); ctx.arc(x, y, (i ? 4 : 6) * hs, 0, TAU); ctx.fillStyle = i ? '#fff' : '#ffa028'; ctx.fill(); ctx.strokeStyle = '#15151a'; ctx.lineWidth = 1.5 * hs; ctx.stroke(); }
+  ctx.restore();
+}
+// faint grid around the camera, like Blender's 2D views
+function drawGrid(d, k) {
+  const W0 = cv.width / d, H0 = cv.height / d, x0 = -view.ox / k, y0 = -view.oy / k, x1 = x0 + W0 / k, y1 = y0 + H0 / k;
+  let step = 40; while (step * k < 14) step *= 5;
+  ctx.save(); ctx.lineWidth = 1 / k;
+  for (let x = Math.floor(x0 / step) * step; x <= x1; x += step) { ctx.strokeStyle = Math.round(x / step) % 5 ? 'rgba(255,255,255,.035)' : 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.moveTo(x, y0); ctx.lineTo(x, y1); ctx.stroke(); }
+  for (let y = Math.floor(y0 / step) * step; y <= y1; y += step) { ctx.strokeStyle = Math.round(y / step) % 5 ? 'rgba(255,255,255,.035)' : 'rgba(255,255,255,.08)'; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke(); }
+  ctx.restore();
+}
+
+// top menus
+const MENUS = {
+  fileBtn: () => [
+    { l: t('new'), ic: '📄', a: () => load(blankProject()) }, { l: t('open'), ic: '📂', a: () => $('openFile').click() },
+    { l: t('save'), ic: '💾', a: () => { fileSheet(); saveProject(); } }, { l: t('sample'), a: () => load(sampleProject()) },
+    '-', { l: t('export'), ic: '🎞', a: () => $('expBtn').click() }],
+  mEdit: () => [
+    { l: t('undo'), k: 'Ctrl Z', a: () => $('undo').click(), off: $('undo').disabled }, { l: t('redo'), k: 'Ctrl Shift Z', a: () => $('redo').click(), off: $('redo').disabled },
+    '-', { l: t('mKey'), k: 'I', a: () => bkeys(new KeyboardEvent('keydown', { key: 'i' })) }, { l: t('delKey'), k: 'Alt I', a: () => $('delKey').click() },
+    '-', { l: t('copyPose'), a: () => $('copyPose').click(), off: !!curObj() || P.charGone }, { l: t('pastePose'), a: () => $('pastePose').click(), off: !!curObj() || P.charGone || $('pastePose').disabled }],
+  mAdd: () => addItems(),
+  mObject: () => { const o = curObj(), none = !o && P.charGone; return [
+    { l: t('objDup'), k: 'Shift D', off: !o, a: () => $('objDup').click() },
+    { l: o ? t('objDel') : t('mDelChar'), k: 'X', off: none, a: deleteSelected },
+    { l: t('mHide'), k: 'H', off: none, a: () => { snapshot(); if (o) o.hidden = !o.hidden; else P.charHidden = !P.charHidden; changed(); } },
+    { l: t('mHideAll'), k: 'Alt H', a: () => { snapshot(); P.objects.forEach(x => x.hidden = false); P.charHidden = !!P.charGone; changed(); } },
+    '-', { l: t('mKey'), k: 'I', off: none, a: () => { if (o) { snapshot(); OB().keyAll(o, frame); changed(); } else $('addKey').click(); } },
+    { l: t('clearAnim'), off: !o, a: () => $('oClear').click() },
+    { l: t('mParentNone'), off: !o || !o.parent, a: () => { $('oParent').value = ''; $('oParent').dispatchEvent(new Event('change')); } },
+    '-', { l: t('objUp'), off: !o, a: () => $('objUp').click() }, { l: t('objDown'), off: !o, a: () => $('objDown').click() }]; },
+  mView: () => [
+    { l: t('mFit'), k: 'Home', a: resetView }, { l: t('zIn'), k: 'Wheel', a: () => $('zIn').click() }, { l: t('zOut'), a: () => $('zOut').click() },
+    '-', { l: t('mCurves'), k: 'Tab', a: () => $('dsMode').click() }, { l: t('mOnion'), a: () => $('onion').click() },
+    { l: t('wsAnim'), a: () => setWs(!document.body.classList.contains('ws-anim')) }]
+};
+for (const id in MENUS) {
+  const b = $(id);
+  b.onclick = () => { if (menuBtn === b) { closeMenu(); return; } const r = b.getBoundingClientRect(); openMenu(r.left, r.bottom + 2, MENUS[id](), b); };
+  b.addEventListener('pointerenter', () => { if (menuEl && menuBtn && menuBtn !== b) b.click(); });
+}
+// workspaces: Layout, Animation (bigger Dope Sheet)
+function setWs(anim) {
+  document.body.classList.toggle('ws-anim', anim);
+  $('wsLayout').setAttribute('aria-selected', !anim); $('wsAnim').setAttribute('aria-selected', anim);
+  renderTimeline(); fit();
+}
+$('wsLayout').onclick = () => setWs(false); $('wsAnim').onclick = () => setWs(true);
+// properties editor tabs
+function setTab(scene) { $('paneObj').hidden = scene; $('paneScene').hidden = !scene; $('tabObj').setAttribute('aria-selected', !scene); $('tabScene').setAttribute('aria-selected', scene); }
+$('tabObj').onclick = () => setTab(false); $('tabScene').onclick = () => setTab(true);
+// right click on the stage: the object menu, like Blender's context menu
+cv.addEventListener('contextmenu', e => {
+  if (modal || sketch) { e.preventDefault(); return; }
+  e.preventDefault(); const pt = toProj(e), h = hitObjects(pt, true) || hitObjects(pt, false);
+  if (h && h.id !== selObj) { selObj = h.id; changed(); }
+  openMenu(e.clientX, e.clientY, MENUS.mObject());
+});
 
 // ---- plugin API for the self-trained in-betweener (step 4) ----
 window.Animator = {

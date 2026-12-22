@@ -250,5 +250,5 @@
   }
   function tag(text) { const { list } = words(text); const t = tagWords(list); return list.map((w, i) => ({ word: w.word, tag: t[i] })); }
 
-  root.AnimatorSceneAI = { parse, tag, version: W.version };
+  root.AnimatorSceneAI = { parse, tag, findEmoji, version: W.version };
 })();

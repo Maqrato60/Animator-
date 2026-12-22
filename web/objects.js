@@ -99,6 +99,7 @@
     if (o.kind === 'cloud' || o.kind === 'car') return [s / 2, s * 0.32];
     if (o.kind === 'tree') return [s * 0.32, s / 2];
     if (o.kind === 'fish' || o.kind === 'bird') return [s / 2, s * 0.32];
+    if (o.kind === 'path') { let m = [4, 4]; for (const [x, y] of o.pts || []) { m[0] = Math.max(m[0], Math.abs(x)); m[1] = Math.max(m[1], Math.abs(y)); } return [m[0] + (o.lw || 6) / 2, m[1] + (o.lw || 6) / 2]; }
     if (o.kind === 'bubble') { ctx.save(); ctx.font = `700 ${s}px Manrope, sans-serif`; const w = ctx.measureText(o.text || '').width; ctx.restore(); return [w / 2 + s * 0.6, s * 0.95]; }
     if (o.kind === 'thing' && !o.emoji) { ctx.save(); ctx.font = `800 ${s * 0.22}px Manrope, sans-serif`; const w = ctx.measureText(o.text || '?').width; ctx.restore(); return [Math.max(s * 0.45, w / 2 + s * 0.12), s * 0.32]; }
     return [s / 2, s / 2];
@@ -179,6 +180,15 @@
           ctx.font = `800 ${s * 0.22}px Manrope, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillStyle = shade(c, -0.6) === c ? '#fff' : (parseInt(c.slice(1), 16) > 0x999999 ? LINE : '#fff'); ctx.fillText(o.text || '?', 0, 1);
         }
+        break;
+      }
+      case 'path': {           // drawn by hand (pencil) or with the pen tool
+        const p = o.pts || []; if (p.length < 2) break;
+        ctx.beginPath(); ctx.moveTo(p[0][0], p[0][1]);
+        if (o.smooth && p.length > 2) { for (let i = 1; i < p.length - 1; i++) ctx.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2); ctx.lineTo(p.at(-1)[0], p.at(-1)[1]); }
+        else for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]);
+        if (o.closed) { ctx.closePath(); if (o.fill !== false) { ctx.fillStyle = c; ctx.fill(); } ctx.strokeStyle = o.fill !== false ? (o.line || LINE) : c; ctx.lineWidth = o.lw || 4; ctx.stroke(); }
+        else { ctx.strokeStyle = c; ctx.lineWidth = o.lw || 6; ctx.stroke(); }
         break;
       }
       case 'bubble': {         // speech bubble; its tail points down-left to whoever speaks
