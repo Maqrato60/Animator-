@@ -721,13 +721,18 @@ function bkeys(e) {
   if (is3()) {
     if (k === 'tab' && !e.ctrlKey) { if (v3?.modal) return true; setMode(emode === 'edit' ? 'object' : 'edit'); return true; }
     if (k === 'n' && !e.ctrlKey && !e.altKey && !v3?.modal) { toggleN(); return true; }
+    if (emode === 'draw') {
+      const tk = { b: 'brush', e: 'eraser', l: 'line' }[k];
+      if (tk && !e.altKey) { setTool(tk); return true; }
+      if (k === 'escape' || k === 'p') { setMode('object'); return true; }
+    }
     if (v3?.key(e)) return true;
     if (emode === 'edit') return false;
     const vw = { '1': 'front', '3': 'right', '7': 'top', '0': 'camera' }[e.key] || { Numpad1: 'front', Numpad3: 'right', Numpad7: 'top', Numpad0: 'camera' }[e.code];
     if (vw) { v3?.setView(vw); $('vCam').setAttribute('aria-pressed', !!v3?.camView); return true; }
     if (k === 'home') { v3?.setView('home'); return true; }
     if (k === 'd' && e.shiftKey) { if (curObj()) { $('objDup').click(); v3?.startModal('move', { noSnap: true }); } return true; }
-    if (k === 'p') return true;
+    if (k === 'p') { if (curObj()?.kind === 'gp3' || !curObj()) setMode('draw'); return true; }
   }
   if (k === 'g' && !e.altKey) { startModal('move'); return true; }
   if (k === 'r' && !e.altKey) { startModal('rot'); return true; }
@@ -1639,7 +1644,7 @@ const editable = o => o && (o.kind === 'sketch' || o.kind === 'path');
 // Blender: the modes you can pick depend on the active object
 const isMesh3 = o => o && o.d3 && (window.View3D?.MESH_KINDS || []).includes(o.kind);
 function modesFor(o) {
-  if (is3()) return isMesh3(o) ? ['object', 'edit'] : ['object'];
+  if (is3()) return isMesh3(o) ? ['object', 'edit'] : o?.kind === 'gp3' ? ['object', 'draw'] : o ? ['object'] : ['object', 'draw'];
   if (editable(o)) return ['object', 'edit', 'draw'];
   return o ? ['object'] : ['object', 'draw'];
 }
@@ -1649,7 +1654,8 @@ function refreshModes() {
   if (!ok.includes(emode) && !(emode === 'draw' && !is3())) setMode('object');
 }
 function setMode(m) {
-  if (is3() && m === 'draw') { toast(t('mode3dLater')); m = 'object'; }
+  if (is3() && m === 'draw' && v3) { if (curObj()?.kind !== 'gp3') add3('gp3'); if (!v3.setDraw(true)) m = 'object'; }
+  if (is3() && m !== 'draw' && v3?.drawing) v3.setDraw(false);
   if (is3()) { const on = m === 'edit' && !!v3?.setEdit(true); if (m === 'edit' && !on) { toast(t('editNeedsMesh')); m = 'object'; } if (m !== 'edit' && v3?.editing) v3.setEdit(false); }
   else if (m === 'edit' && !editable(curObj())) { toast(t('editNeedsDrawing')); m = 'object'; }
   emode = m; sketch = null; editPt = null; eraseCur = null;
@@ -1664,14 +1670,14 @@ function setTool(tl) {
   $('drawOpts').hidden = emode !== 'draw';
   $('vpHint').textContent = emode === 'draw' ? t('hint.' + tl) : emode === 'edit' ? t('hint.points') : '';
   cv.style.cursor = emode === 'draw' ? (tl === 'fill' ? 'cell' : tl === 'eraser' ? 'none' : 'crosshair') : '';
-  if (is3()) { v3?.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tl] || 'translate'); $('vpHint').textContent = t(emode === 'edit' ? 'hint.mesh' : 'hint3d'); }
+  if (is3()) { v3?.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tl] || 'translate'); $('vpHint').textContent = t(emode === 'edit' ? 'hint.mesh' : emode === 'draw' ? 'hint.' + tl : 'hint3d'); }
   if (P) fit();
 }
 window.I18N?.onChange(() => { setTool(tool); if (chatEl() && !chatEl().hidden) renderChat(); });
 document.querySelectorAll('#tools [data-tool]').forEach(b => b.onclick = () => { if (is3() && emode === 'edit' && v3) { v3.startModal({ move: 'move', rotate: 'rot', scale: 'scale' }[b.dataset.tool] || 'move'); return; } setTool(b.dataset.tool); });
 $('toolAdd').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.right + 4, r.top, addItems()); };
 for (const id of ['drawFill', 'drawSmooth']) $(id).onclick = e => e.currentTarget.setAttribute('aria-pressed', e.currentTarget.getAttribute('aria-pressed') !== 'true');
-$('newLayer').onclick = () => { newDrawing = true; selObj = null; changed(); toast(t('newLayerHint')); };
+$('newLayer').onclick = () => { if (is3()) { add3('gp3'); setMode('draw'); return; } newDrawing = true; selObj = null; changed(); toast(t('newLayerHint')); };
 const pressed = id => $(id).getAttribute('aria-pressed') === 'true';
 const brushW = () => Math.max(1, Math.min(80, +$('drawW').value || 6));
 function toolKeys(e) {
@@ -1970,10 +1976,18 @@ cv.addEventListener('contextmenu', e => {
 
 // ---- 3D: a second space next to 2D, like Blender's 2D Animation and General workspaces ----
 const ICON3 = { cube: '■', sphere: '●', cylinder: '▮', cone: '▲', torus: '◯', plane: '▭', ico: '⬢', camera: '🎥', light: '💡' };
+function editMenu3() {   // right click in Edit Mode, like Blender's context menu
+  const go = f => () => f();
+  return [{ h: t('mEditMesh') },
+    { l: t('opSubdivide'), a: go(() => v3.subdivide()) }, { l: t('opExtrude'), k: 'E', a: go(() => v3.extrude()) },
+    { l: t('modal.inset'), k: 'I', a: go(() => v3.startTool2('inset')) }, { l: t('modal.bevel'), k: 'Ctrl+B', a: go(() => v3.startTool2('bevel')) },
+    { l: t('modal.loopcut'), k: 'Ctrl+R', a: go(() => v3.startTool2('loopcut')) }, '-',
+    { l: t('opFace'), k: 'F', a: go(() => v3.face()) }, { l: t('opMerge'), k: 'M', a: go(() => v3.merge()) }, { l: t('opDelete'), k: 'X', a: go(() => v3.del()) }];
+}
 function addItems3() {
   const k = kind => ({ l: t('kind.' + kind), ic: ICON3[kind], a: () => add3(kind) });
   return [{ h: t('addHdr.mesh') }, ...['cube', 'sphere', 'ico', 'cylinder', 'cone', 'torus', 'plane'].map(k),
-    '-', { l: t('addEmoji'), ic: '🙂', a: openEmoji },
+    '-', { l: t('addEmoji'), ic: '🙂', a: openEmoji }, { l: t('addDraw'), ic: '✎', a: () => { add3('gp3'); setMode('draw'); } },
     { h: t('addHdr.scene') }, k('camera'), k('light')];
 }
 function add3(kind, extra = {}) {
@@ -2002,6 +2016,9 @@ function syncSpace() {
     select: id => { if (selObj !== id) { selObj = id; changed(); } },
     snapshot: () => snapshot(), changed: quick => { if (quick) { syncObjPanel(); renderTimeline(); } else changed(); },
     undo: () => { if (undoS.length) { P = fixProject(JSON.parse(undoS.pop())); changed(true); } },
+    brush: () => ({ tool, color: $('drawColor').value, size: brushW() }),
+    dropSnapshot: () => { undoS.pop(); },
+    editMenu: (x, y) => openMenu(x, y, editMenu3()),
     hint: m => { $('vpHint').textContent = m ? t('modal.' + m.type) + (m.axis ? ' · ' + m.axis : '') + ' — ' + t(['loopcut', 'bevel', 'inset'].includes(m.type) ? 'modal.keys2' : 'modal.keys') : t(emode === 'edit' ? 'hint.mesh' : 'hint3d'); },
     selMode: n => syncSelMode(n)
   });

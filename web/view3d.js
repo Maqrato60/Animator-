@@ -6,14 +6,15 @@
   const T = window.THREE, A = window.THREE_ADDONS;
   if (!T || !A) return;
   const D2R = Math.PI / 180;
-  const KINDS3 = ['cube', 'sphere', 'cylinder', 'cone', 'torus', 'plane', 'ico', 'thing3', 'text3', 'camera', 'light'];
-  const COLORS3 = { cube: '#c8c8c8', sphere: '#4772b3', cylinder: '#e8a33d', cone: '#e8345a', torus: '#2f9e44', plane: '#9a9a9a', ico: '#7b5cff', thing3: '#ffffff', text3: '#ffffff', camera: '#000000', light: '#ffffff' };
+  const KINDS3 = ['cube', 'sphere', 'cylinder', 'cone', 'torus', 'plane', 'ico', 'thing3', 'text3', 'gp3', 'camera', 'light'];
+  const COLORS3 = { cube: '#c8c8c8', sphere: '#4772b3', cylinder: '#e8a33d', cone: '#e8345a', torus: '#2f9e44', plane: '#9a9a9a', ico: '#7b5cff', thing3: '#ffffff', text3: '#ffffff', gp3: '#000000', camera: '#000000', light: '#ffffff' };
 
   function make3(kind, opts = {}) {
     const o = window.AnimObjects.make(kind, { color: opts.color || COLORS3[kind] || '#c8c8c8' });
     o.d3 = true; o.name = opts.name || '';
     o.base = { x: opts.x ?? 0, y: opts.y ?? 0, z: opts.z ?? 0, rx: opts.rx ?? 0, ry: opts.ry ?? 0, rz: opts.rz ?? 0, sx: 1, sy: 1, sz: 1, op: 1 };
     if (kind === 'camera') o.lens = opts.lens || 50;
+    if (kind === 'gp3') o.strokes = [];
     if (kind === 'thing3' || kind === 'text3') { o.emoji = opts.emoji || null; o.text = opts.text || ''; }
     return o;
   }
@@ -165,6 +166,8 @@
         pts.push(new T.Vector3(0, 0, 0), new T.Vector3(0, 0, -2.5));
         const ln = new T.LineSegments(new T.BufferGeometry().setFromPoints(pts), lineMat('#111111')); ln.layers.set(1); node.add(ln); node.userData.lines = ln;
         const ball = new T.Mesh(new T.SphereGeometry(0.2, 16, 8), new T.MeshBasicMaterial({ color: '#ffe066' })); ball.layers.set(1); node.add(ball);
+      } else if (o.kind === 'gp3') {
+        node = new T.Group(); const inner = new T.Group(); node.add(inner); node.userData.gp = inner; node.userData.mv = o.mv || 0; gpBuild(inner, o);
       } else if (o.kind === 'thing3' || o.kind === 'text3') {
         node = new T.Group();
         const sp = new T.Sprite(new T.SpriteMaterial({ map: spriteTex(o), transparent: true })); sp.scale.set(2, 2, 2); node.add(sp); node.userData.sprite = sp;
@@ -191,6 +194,7 @@
         }
         n.visible = !o.hidden;
         const u = n.userData, sel = o.id === selId;
+        if (u.gp && u.mv !== (o.mv || 0)) { gpBuild(u.gp, o); u.mv = o.mv || 0; }
         if (u.mesh && u.mv !== (o.mv || 0)) { const g = geomOf(meshOf(o)); u.mesh.geometry.dispose(); u.mesh.geometry = g; u.outline.geometry = g; u.mv = o.mv || 0; }
         if (u.mesh) { u.mesh.material.color.set(o.color); u.mesh.material.opacity = Math.max(0, Math.min(1, s.op)); u.outline.visible = sel && !(ed.on && ed.id === o.id); u.outline.scale.setScalar(1 + 0.035 / Math.max(0.2, Math.max(n.scale.x, n.scale.y, n.scale.z))); }
         if (u.sprite) u.sprite.material.opacity = Math.max(0, Math.min(1, s.op));
@@ -200,7 +204,7 @@
       }
       for (const [id, e] of nodes) if (!seen.has(id)) { world.remove(e.node); nodes.delete(id); }
       const sel = selId && nodes.get(selId);
-      if (ed.on || modal) { if (gizmo.object) gizmo.detach(); }
+      if (ed.on || modal || dr.on) { if (gizmo.object) gizmo.detach(); }
       else if (sel && !sel.node.visible) gizmo.detach();
       else if (sel && gizmo.object !== sel.node) gizmo.attach(sel.node);
       else if (!sel && gizmo.object) gizmo.detach();
@@ -443,6 +447,7 @@
     }
     function modalUpdate() {
       const md = modal; if (!md) return;
+      if (md.type === 'slide') { slideUpdate(md); render(); api.changed(true); return; }
       const { node, o } = md;
       const axW = md.axis === 'n' ? md.normalW : md.axis ? toW(AX[md.axis]) : null;
       let dW = new T.Vector3(), ang = 0, fac = 1;
@@ -659,14 +664,121 @@
     function median() { const o = curO(); if (!o?.mesh || !ed.sel.size) return null; const c = [0, 0, 0]; ed.sel.forEach(i => o.mesh.v[i].forEach((x, k) => c[k] += x / ed.sel.size)); return c.map(x => +x.toFixed(4)); }
     function setMedian(c) { const o = curO(), m0 = median(); if (!m0) return; snap(); const d = c.map((x, k) => x - m0[k]); ed.sel.forEach(i => { o.mesh.v[i] = o.mesh.v[i].map((x, k) => +(x + d[k]).toFixed(5)); }); bump(o); render(); api.changed(); }
     function dims(o) { const m = meshOf(o); if (!m?.v?.length) return null; const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; m.v.forEach(p => p.forEach((x, k) => { lo[k] = Math.min(lo[k], x); hi[k] = Math.max(hi[k], x); })); return hi.map((x, k) => x - lo[k]); }
+    // ---- stage 3: subdivide, edge / vertex slide (G G) ----
+    function opSubdivide() {
+      const o = curO(), m = o?.mesh; if (!m) return false;
+      const fs = selFaces(m); if (!fs.length) return false;
+      snap();
+      const mid = new Map(), md = (a, b) => { const k = ekey(a, b); if (!mid.has(k)) { m.v.push(R5(V3(m.v[a]).lerp(V3(m.v[b]), 0.5))); mid.set(k, m.v.length - 1); } return mid.get(k); };
+      const sel = new Set(fs), out = [];
+      for (const fi of fs) {
+        const f = m.f[fi], n = f.length, ms = f.map((a, i) => md(a, f[(i + 1) % n]));
+        if (n === 3) out.push([f[0], ms[0], ms[2]], [f[1], ms[1], ms[0]], [f[2], ms[2], ms[1]], [ms[0], ms[1], ms[2]]);
+        else { m.v.push(R5(V3(faceCenter(m, f)))); const c = m.v.length - 1; f.forEach((a, i) => out.push([a, ms[i], c, ms[(i + n - 1) % n]])); }
+      }
+      m.f = m.f.map((f, fi) => {
+        if (sel.has(fi)) return null;
+        const r = []; f.forEach((a, i) => { r.push(a); const k = ekey(a, f[(i + 1) % f.length]); if (mid.has(k)) r.push(mid.get(k)); });
+        return r;
+      }).filter(Boolean).concat(out);
+      out.forEach(f => f.forEach(i => ed.sel.add(i)));
+      bump(o); render(); api.changed(); return true;
+    }
+    function startSlide() {   // G pressed twice: the selected vertices slide along their edges
+      const md = modal; if (!md || !ed.on || md.type !== 'move') return;
+      const m = md.o.mesh, nb = new Map();
+      for (const [a, b] of edgesOf(m)) { (nb.get(a) || nb.set(a, []).get(a)).push(b); (nb.get(b) || nb.set(b, []).get(b)).push(a); }
+      md.ids.forEach((i, k) => { m.v[i] = md.orig[k]; });
+      md.slide = md.ids.map((i, k) => (nb.get(i) || []).filter(j => !ed.sel.has(j)).map(j => ({ j, d: V3(m.v[j]).sub(V3(md.orig[k])) })));
+      md.type = 'slide'; md.m0 = { ...mouse }; md.axis = null; modalUpdate(); hint();
+    }
+    function slideUpdate(md) {
+      const a = planeHit(md.m0.x, md.m0.y, md.pivot), b = planeHit(mouse.x, mouse.y, md.pivot); if (!a || !b) return;
+      const node = md.node, dW = b.sub(a);
+      md.ids.forEach((i, k) => {
+        const p0 = node.localToWorld(V3(md.orig[k])), opts = md.slide[k]; if (!opts.length) return;
+        let best = null, bs = -Infinity;
+        for (const s of opts) { const dw = node.localToWorld(V3(md.orig[k]).add(s.d)).sub(p0), l = dw.length() || 1, t = dW.dot(dw) / (l * l); if (t > bs) { bs = t; best = s; } }
+        const t = Math.max(0, Math.min(1, bs));
+        md.o.mesh.v[i] = R5(V3(md.orig[k]).add(best.d.clone().multiplyScalar(t)));
+      });
+      bump(md.o);
+    }
+    // ---- Grease Pencil in 3D: strokes drawn on the view plane through the object's origin ----
+    const dr = { on: false, id: null, cur: null, prev: null };
+    function gpBuild(node, o) {
+      for (const c of [...node.children]) { node.remove(c); c.geometry?.dispose(); }
+      for (const st of o.strokes || []) {
+        const pts = st.pts.map(V3), mat = new T.MeshBasicMaterial({ color: st.color || '#000' }), r = st.r || 0.02;
+        if (pts.length >= 2) node.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts, false, 'centripetal'), Math.min(400, pts.length * 3), r, 6, false), mat));
+        for (const p of pts.length >= 2 ? [pts[0], pts[pts.length - 1]] : pts) { const b = new T.Mesh(new T.SphereGeometry(r, 8, 6), mat); b.position.copy(p); node.add(b); }
+      }
+      node.traverse(n => n.userData.id = o.id);
+    }
+    function setDraw(on) {
+      const o = api.project().objects.find(x => x.id === api.selected());
+      if (on && !(o && o.kind === 'gp3')) return false;
+      dr.on = on; dr.id = on ? o.id : null; dr.cur = null; if (on) gizmo.detach();
+      render(); return true;
+    }
+    function wpp(p) { const d = view.position.distanceTo(p); return 2 * d * Math.tan(view.fov * D2R / 2) / H; }
+    function drawPoint(x, y, node) {
+      const c = node.getWorldPosition(new T.Vector3());
+      ray.setFromCamera(ndc(x, y), view);
+      const pl = new T.Plane().setFromNormalAndCoplanarPoint(view.getWorldDirection(new T.Vector3()), c);
+      return ray.ray.intersectPlane(pl, new T.Vector3());
+    }
+    const preview = new T.Line(new T.BufferGeometry(), new T.LineBasicMaterial({ color: '#ffa028' })); preview.layers.set(1); preview.visible = false; scene.add(preview);
+    function eraseAt(x, y, o, node, rad) {
+      let any = false; const out = [];
+      for (const st of o.strokes) {
+        let cur = [];
+        for (const p of st.pts) {
+          const s = toScreen(node.localToWorld(V3(p)));
+          if (Math.hypot(s.x - x, s.y - y) <= rad) { any = true; if (cur.length) out.push({ ...st, pts: cur }); cur = []; }
+          else cur.push(p);
+        }
+        if (cur.length) out.push({ ...st, pts: cur });
+      }
+      if (any) { o.strokes = out.filter(s => s.pts.length > 1 || out.length < 50); bump(o); }
+      return any;
+    }
+    canvas.addEventListener('pointerdown', e => {
+      if (!dr.on || e.button !== 0 || modal || tool2) return;
+      const o = curGP(), node = nodeOf(o); if (!o || !node) return;
+      e.preventDefault(); e.stopImmediatePropagation(); canvas.setPointerCapture?.(e.pointerId);
+      const b = api.brush(); api.snapshot();
+      dr.cur = { tool: b.tool, color: b.color, size: b.size, w: [], any: false, o, node, x0: e.clientX, y0: e.clientY };
+      if (b.tool === 'eraser') { dr.cur.any = eraseAt(e.clientX, e.clientY, o, node, b.size * 1.5); render(); return; }
+      const p = drawPoint(e.clientX, e.clientY, node); if (p) dr.cur.w.push(p);
+    }, true);
+    canvas.addEventListener('pointermove', e => {
+      const c = dr.cur; if (!c) return;
+      if (c.tool === 'eraser') { if (eraseAt(e.clientX, e.clientY, c.o, c.node, c.size * 1.5)) { c.any = true; render(); } return; }
+      const p = drawPoint(e.clientX, e.clientY, c.node); if (!p) return;
+      if (c.tool === 'line') c.w = [c.w[0], p];
+      else { const last = toScreen(c.w[c.w.length - 1]), s = toScreen(p); if (Math.hypot(s.x - last.x, s.y - last.y) < 3) return; c.w.push(p); }
+      preview.geometry.dispose(); preview.geometry = new T.BufferGeometry().setFromPoints(c.w); preview.material.color.set(c.color); preview.visible = true; render();
+    });
+    const finishDraw = () => {
+      const c = dr.cur; if (!c) return; dr.cur = null; preview.visible = false;
+      if (c.tool === 'eraser') { if (!c.any) api.dropSnapshot?.(); render(); api.changed(); return; }
+      if (!c.w.length) { api.dropSnapshot?.(); return; }
+      const r = Math.max(0.002, c.size / 2 * wpp(c.w[0])) / Math.max(1e-6, c.node.getWorldScale(new T.Vector3()).x);
+      c.o.strokes = c.o.strokes || []; c.o.strokes.push({ pts: c.w.map(p => R5(c.node.worldToLocal(p.clone()))), color: c.color, r: +r.toFixed(5) });
+      bump(c.o); render(); api.changed();
+    };
+    addEventListener('pointerup', finishDraw);
+    const curGP = () => api.project().objects.find(o => o.id === dr.id);
     function key(e) {   // returns true when the 3D view used the key
       const k = e.key.toLowerCase();
       if (tool2) { if (k === 'escape') endTool2(false); else if (k === 'enter' || k === ' ') endTool2(!!(tool2.kind !== 'loopcut' || tool2.fresh)); return true; }
       if (modal) {
         if (k === 'escape') endModal(false);
         else if (k === 'enter' || k === ' ') endModal(true);
-        else if ('xyz'.includes(k) && k.length === 1) { modal.axis = modal.axis === k ? (modal.normal ? 'n' : null) : k; modalUpdate(); hint(); }
-        else if (['g', 'r', 's'].includes(k)) { const t = { g: 'move', r: 'rot', s: 'scale' }[k]; if (modal.type !== t) { modal.type = t; modal.m0 = { ...mouse }; modalUpdate(); hint(); } }
+        else if ('xyz'.includes(k) && k.length === 1 && modal.type !== 'slide') { modal.axis = modal.axis === k ? (modal.normal ? 'n' : null) : k; modalUpdate(); hint(); }
+        else if (k === 'g' && modal.type === 'move' && ed.on && !modal.extrude) startSlide();
+        else if (['g', 'r', 's'].includes(k) && modal.type !== 'slide') { const t = { g: 'move', r: 'rot', s: 'scale' }[k]; if (modal.type !== t) { modal.type = t; modal.m0 = { ...mouse }; modalUpdate(); hint(); } }
         return true;
       }
       if (e.ctrlKey || e.metaKey) {
@@ -697,6 +809,7 @@
     canvas.addEventListener('pointerup', e => {
       if (box) { const b = box; box = null; const wasBox = !boxEl.hidden; boxEl.hidden = true; if (wasBox) { boxSelect(b, { x: e.clientX, y: e.clientY }, b.mode); down = null; return; } }
       if (ed.on && down && down.b === 0 && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 5) { down = null; selectClick(e.clientX, e.clientY, e.shiftKey); return; }
+      if (down && down.b === 2 && ed.on && !modal && !tool2 && Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 5) { down = null; api.editMenu?.(e.clientX, e.clientY); return; }
       if (!down || dragging || down.b !== 0 || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) { down = null; return; }
       down = null; if (gizmo.axis) return;
       const r = canvas.getBoundingClientRect();
@@ -717,8 +830,8 @@
       view.lookAt(orbit.target); orbit.update(); render();
     }
     return {
-      render, resize, renderTo, setView, setMode: m => gizmo.setMode(m), key, setEdit, startModal, startTool2, median, setMedian, dims: o => dims(o),
-      get camView() { return camView; }, get dragging() { return dragging; }, get editing() { return ed.on; }, get modal() { return !!(modal || tool2); },
+      render, resize, renderTo, setView, setMode: m => gizmo.setMode(m), key, setEdit, setDraw, startModal, startTool2, subdivide: opSubdivide, extrude: () => opExtrude(), merge: opMerge, del: opDelete, face: opFace, median, setMedian, dims: o => dims(o),
+      get camView() { return camView; }, get dragging() { return dragging; }, get editing() { return ed.on; }, get drawing() { return dr.on; }, get modal() { return !!(modal || tool2); },
       get selMode() { return ed.mode; }, set selMode(n) { ed.mode = n; render(); }, get selCount() { return ed.sel.size; },
       screenOf: (id, p) => { const n = nodes.get(id)?.node; return n ? toScreen(n.localToWorld(new T.Vector3(...p))) : null; }
     };

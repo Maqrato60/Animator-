@@ -38,7 +38,9 @@ jobs:
           path: out/Animator.apk
 
   ios:
-    runs-on: macos-26
+    # arm64 Mac runners are often full ("not acquired by Runner ... capacity"); the Intel pool is free
+    runs-on: macos-26-intel
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

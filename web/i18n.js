@@ -3,6 +3,7 @@
 {
   const S = {
     en: {
+      "kind.gp3": "Grease Pencil", "mEditMesh": "Mesh", "opSubdivide": "Subdivide", "opExtrude": "Extrude", "opFace": "New face from vertices", "opMerge": "Merge at center", "opDelete": "Delete", "modal.slide": "Edge slide",
       "modal.keys2": "move the mouse · click or Enter confirms · right click or Esc cancels",
       "nItem": "Item", "nNone": "Select an object.", "nVertex": "Vertex", "nMedian": "Median", "nNoSel": "Nothing selected.", "nDims": "Dimensions", "nSidebar": "Sidebar", "modal.loopcut": "Loop cut (wheel: number of cuts)", "modal.bevel": "Bevel", "modal.inset": "Inset faces",
       "editNeedsMesh": "Edit Mode needs a mesh: select a cube, sphere or another mesh first.", "hint.mesh": "1/2/3 vertex/edge/face · click selects, Shift adds, drag = box · A all, Alt+A none · G/R/S + X/Y/Z · E extrude · F face · M merge · X delete · Ctrl+R loop cut · Ctrl+B bevel · I inset · N sidebar", "modal.move": "Move", "modal.rot": "Rotate", "modal.scale": "Scale", "modal.keys": "move the mouse · X/Y/Z axis · click or Enter confirms · right click or Esc cancels", "selV": "Vertex select (1)", "selE": "Edge select (2)", "selF": "Face select (3)", "selVs": "Vertex", "selEs": "Edge", "selFs": "Face",
@@ -48,6 +49,7 @@
       upApk: 'Downloading update', upApkSub: 'When it finishes, open Animator.apk to install it.', upIos: 'Animator {v} is ready', upIosSub: 'Download the new .ipa and install it again with Sideloadly.'
     },
     pl: {
+      "kind.gp3": "Grease Pencil", "mEditMesh": "Siatka", "opSubdivide": "Podziel (Subdivide)", "opExtrude": "Wytłocz", "opFace": "Nowa ściana z wierzchołków", "opMerge": "Scal w środku", "opDelete": "Usuń", "modal.slide": "Przesuwanie po krawędziach",
       "modal.keys2": "ruszaj myszą · klik lub Enter zatwierdza · prawy klik lub Esc anuluje",
       "nItem": "Element", "nNone": "Zaznacz obiekt.", "nVertex": "Wierzchołek", "nMedian": "Środek", "nNoSel": "Nic nie zaznaczono.", "nDims": "Wymiary", "nSidebar": "Panel boczny", "modal.loopcut": "Loop cut (kółko: liczba cięć)", "modal.bevel": "Fazowanie", "modal.inset": "Wstawianie ścian",
       "editNeedsMesh": "Tryb edycji wymaga siatki: najpierw zaznacz sześcian, kulę albo inną siatkę.", "hint.mesh": "1/2/3 wierzchołki/krawędzie/ściany · klik zaznacza, Shift dodaje, przeciągnij = ramka · A wszystko, Alt+A nic · G/R/S + X/Y/Z · E wytłocz · F ściana · M scal · X usuń · Ctrl+R loop cut · Ctrl+B fazowanie · I wstaw · N panel", "modal.move": "Przesuwanie", "modal.rot": "Obracanie", "modal.scale": "Skalowanie", "modal.keys": "ruszaj myszą · X/Y/Z oś · klik lub Enter zatwierdza · prawy klik lub Esc anuluje", "selV": "Zaznaczanie wierzchołków (1)", "selE": "Zaznaczanie krawędzi (2)", "selF": "Zaznaczanie ścian (3)", "selVs": "Wierzchołki", "selEs": "Krawędzie", "selFs": "Ściany",
@@ -93,6 +95,7 @@
       upApk: 'Pobieranie aktualizacji', upApkSub: 'Po pobraniu otwórz Animator.apk, aby zainstalować.', upIos: 'Animator {v} jest gotowy', upIosSub: 'Pobierz nowy plik .ipa i zainstaluj go ponownie przez Sideloadly.'
     },
     fr: {
+      "kind.gp3": "Grease Pencil", "mEditMesh": "Maillage", "opSubdivide": "Subdiviser", "opExtrude": "Extruder", "opFace": "Nouvelle face depuis les sommets", "opMerge": "Fusionner au centre", "opDelete": "Supprimer", "modal.slide": "Glisser l’arête",
       "modal.keys2": "bougez la souris · clic ou Entrée valide · clic droit ou Échap annule",
       "nItem": "Élément", "nNone": "Sélectionnez un objet.", "nVertex": "Sommet", "nMedian": "Médiane", "nNoSel": "Rien n’est sélectionné.", "nDims": "Dimensions", "nSidebar": "Barre latérale", "modal.loopcut": "Coupe en boucle (molette : nombre de coupes)", "modal.bevel": "Biseau", "modal.inset": "Incruster les faces",
       "editNeedsMesh": "Le mode édition demande un maillage : sélectionnez d’abord un cube, une sphère ou un autre maillage.", "hint.mesh": "1/2/3 sommets/arêtes/faces · clic sélectionne, Maj ajoute, glisser = cadre · A tout, Alt+A rien · G/R/S + X/Y/Z · E extruder · F face · M fusionner · X supprimer · Ctrl+R coupe en boucle · Ctrl+B biseau · I incruster · N barre", "modal.move": "Déplacer", "modal.rot": "Tourner", "modal.scale": "Échelle", "modal.keys": "bougez la souris · X/Y/Z axe · clic ou Entrée valide · clic droit ou Échap annule", "selV": "Sélection de sommets (1)", "selE": "Sélection d’arêtes (2)", "selF": "Sélection de faces (3)", "selVs": "Sommets", "selEs": "Arêtes", "selFs": "Faces",
@@ -138,6 +141,7 @@
       upApk: 'Téléchargement de la mise à jour', upApkSub: "À la fin, ouvrez Animator.apk pour l'installer.", upIos: 'Animator {v} est prêt', upIosSub: 'Téléchargez le nouveau .ipa et réinstallez-le avec Sideloadly.'
     },
     de: {
+      "kind.gp3": "Grease Pencil", "mEditMesh": "Mesh", "opSubdivide": "Unterteilen", "opExtrude": "Extrudieren", "opFace": "Neue Fläche aus Vertices", "opMerge": "In der Mitte zusammenführen", "opDelete": "Löschen", "modal.slide": "Kante gleiten",
       "modal.keys2": "Maus bewegen · Klick oder Enter bestätigt · Rechtsklick oder Esc bricht ab",
       "nItem": "Objekt", "nNone": "Wähle ein Objekt.", "nVertex": "Vertex", "nMedian": "Median", "nNoSel": "Nichts ausgewählt.", "nDims": "Abmessungen", "nSidebar": "Seitenleiste", "modal.loopcut": "Loop Cut (Mausrad: Anzahl Schnitte)", "modal.bevel": "Abschrägen", "modal.inset": "Flächen einfügen",
       "editNeedsMesh": "Der Bearbeitungsmodus braucht ein Mesh: wähle zuerst einen Würfel, eine Kugel oder ein anderes Mesh.", "hint.mesh": "1/2/3 Vertex/Kante/Fläche · Klick wählt, Umschalt fügt hinzu, Ziehen = Rahmen · A alles, Alt+A nichts · G/R/S + X/Y/Z · E extrudieren · F Fläche · M zusammenführen · X löschen · Strg+R Loop Cut · Strg+B abschrägen · I einfügen · N Leiste", "modal.move": "Verschieben", "modal.rot": "Drehen", "modal.scale": "Skalieren", "modal.keys": "Maus bewegen · X/Y/Z Achse · Klick oder Enter bestätigt · Rechtsklick oder Esc bricht ab", "selV": "Vertex-Auswahl (1)", "selE": "Kanten-Auswahl (2)", "selF": "Flächen-Auswahl (3)", "selVs": "Vertex", "selEs": "Kante", "selFs": "Fläche",
