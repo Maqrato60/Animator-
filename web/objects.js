@@ -100,6 +100,7 @@
     if (o.kind === 'cloud' || o.kind === 'car') return [s / 2, s * 0.32];
     if (o.kind === 'tree') return [s * 0.32, s / 2];
     if (o.kind === 'fish' || o.kind === 'bird') return [s / 2, s * 0.32];
+    if (o.kind === 'sketch') { let m = [10, 10]; for (const st of o.strokes || []) for (const [x, y] of st.pts) { m[0] = Math.max(m[0], Math.abs(x) + st.w / 2); m[1] = Math.max(m[1], Math.abs(y) + st.w / 2); } return m; }
     if (o.kind === 'path') { let m = [4, 4]; for (const [x, y] of o.pts || []) { m[0] = Math.max(m[0], Math.abs(x)); m[1] = Math.max(m[1], Math.abs(y)); } return [m[0] + (o.lw || 6) / 2, m[1] + (o.lw || 6) / 2]; }
     if (o.kind === 'bubble') { ctx.save(); ctx.font = `700 ${s}px Manrope, sans-serif`; const w = ctx.measureText(o.text || '').width; ctx.restore(); return [w / 2 + s * 0.6, s * 0.95]; }
     if (o.kind === 'thing' && !o.emoji) { ctx.save(); ctx.font = `800 ${s * 0.22}px Manrope, sans-serif`; const w = ctx.measureText(o.text || '?').width; ctx.restore(); return [Math.max(s * 0.45, w / 2 + s * 0.12), s * 0.32]; }
@@ -119,13 +120,19 @@
     else if (kind === 'star') { for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r * 0.45 : r; ctx.lineTo(Math.cos(a) * q, Math.sin(a) * q); } ctx.closePath(); }
     else if (kind === 'heart') { ctx.moveTo(0, r * 0.85); ctx.bezierCurveTo(-r * 1.3, -r * 0.1, -r * 0.55, -r * 1.05, 0, -r * 0.4); ctx.bezierCurveTo(r * 0.55, -r * 1.05, r * 1.3, -r * 0.1, 0, r * 0.85); }
   }
+  function strokePath(ctx, p, smooth, closed) {
+    ctx.moveTo(p[0][0], p[0][1]);
+    if (smooth && p.length > 2) { for (let i = 1; i < p.length - 1; i++) ctx.quadraticCurveTo(p[i][0], p[i][1], (p[i][0] + p[i + 1][0]) / 2, (p[i][1] + p[i + 1][1]) / 2); ctx.lineTo(p.at(-1)[0], p.at(-1)[1]); }
+    else for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]);
+    if (closed) ctx.closePath();
+  }
   function drawObj(ctx, o, st) {
     if (o.hidden || st.op <= 0) return;
     ctx.save();
     const pm = pmOf(o, st); if (pm) ctx.transform(pm.a, pm.b, pm.c, pm.d, pm.e, pm.f);
     ctx.globalAlpha *= Math.max(0, Math.min(1, st.op));
     ctx.translate(st.x, st.y); ctx.rotate(st.rot * Math.PI / 180); ctx.scale(st.sx, st.sy);
-    const s = o.w, c = o.color; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = LINE;
+    const st0op = ctx.globalAlpha, s = o.w, c = o.color; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = LINE;
     switch (o.kind) {
       case 'ball': {
         path(ctx, 'ball', s); const g = ctx.createRadialGradient(-s * 0.18, -s * 0.2, s * 0.05, 0, 0, s / 2);
@@ -180,6 +187,20 @@
           ctx.fillStyle = c; ctx.beginPath(); ctx.roundRect(-hw, -hh, hw * 2, hh * 2, hh); ctx.fill(); ctx.stroke();
           ctx.font = `800 ${s * 0.22}px Manrope, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillStyle = shade(c, -0.6) === c ? '#fff' : (parseInt(c.slice(1), 16) > 0x999999 ? LINE : '#fff'); ctx.fillText(o.text || '?', 0, 1);
+        }
+        break;
+      }
+      case 'sketch': {         // Draw Mode: many strokes in one drawing
+        for (const st of o.strokes || []) {
+          const p = st.pts; if (!p.length) continue;
+          ctx.beginPath(); strokePath(ctx, p, st.smooth, st.closed);
+          ctx.globalAlpha = Math.max(0, Math.min(1, st.a ?? 1)) * Math.max(0, Math.min(1, ctx.globalAlpha));
+          if (st.fill) { ctx.fillStyle = st.fill; ctx.fill(); }
+          if (st.w > 0) {
+            if (p.length === 1) { ctx.fillStyle = st.color; ctx.beginPath(); ctx.arc(p[0][0], p[0][1], st.w / 2, 0, TAU); ctx.fill(); }
+            else { ctx.strokeStyle = st.color; ctx.lineWidth = st.w; ctx.stroke(); }
+          }
+          ctx.globalAlpha = Math.max(0, Math.min(1, st0op));
         }
         break;
       }
@@ -572,5 +593,5 @@
     return out;
   }
 
-  window.AnimObjects = { make, PROPS3, propsOf, REL, relMotion, retime, placeXY, setResolvers, parentMatrix, worldPoint, toLocalDelta, setParent, descendants, ACTS, KINDS, BGS, PROPS, MOTIONS, COLORS, SIZES, FLOOR, valueAt, stateAt, setKey, setProp, keyFrames, keyAll, delKeys, moveKeys, easeAt, setEase, clearKeys, drawObj, hitObj, frameOf, half, drawBackground, applyMotion, readSentence, norm };
+  window.AnimObjects = { make, strokePath, PROPS3, propsOf, REL, relMotion, retime, placeXY, setResolvers, parentMatrix, worldPoint, toLocalDelta, setParent, descendants, ACTS, KINDS, BGS, PROPS, MOTIONS, COLORS, SIZES, FLOOR, valueAt, stateAt, setKey, setProp, keyFrames, keyAll, delKeys, moveKeys, easeAt, setEase, clearKeys, drawObj, hitObj, frameOf, half, drawBackground, applyMotion, readSentence, norm };
 })();

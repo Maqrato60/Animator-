@@ -398,7 +398,7 @@ function solveIK(q, Wd, upper, lower, pt) {
 const view = { z: 1, x: 0, y: 0, k: 1, ox: 0, oy: 0, dpr: 1 };
 function viewBase() {
   const r = $('stage').getBoundingClientRect();
-  const top = $('vpHdr')?.offsetHeight || 0, h = r.height - top;
+  const top = 32, h = r.height - top;   // fixed, so the view does not jump when the header changes
   const s0 = Math.max(0.05, Math.min((r.width - 24) / P.width, (h - 24) / P.height));
   const k = s0 * view.z;
   return { r, k, ox: (r.width - P.width * k) / 2, oy: top + (h - P.height * k) / 2 };
@@ -738,7 +738,7 @@ function bkeys(e) {
   if (k === 'arrowdown') { jumpKey(-1); return true; }
   if (k === 'home') { resetView(); return true; }
   if (k === 'a' && e.shiftKey) { addMenuAt(); return true; }
-  if (k === 'p' && !e.shiftKey && !e.altKey) { setTool(tool === 'draw' ? 'move' : 'draw'); return true; }
+  if (k === 'p' && !e.shiftKey && !e.altKey) { setMode(emode === 'draw' ? 'object' : 'draw'); return true; }
   if (k === 'tab') { $('dsMode').click(); return true; }
   return false;
 }
@@ -1415,7 +1415,7 @@ function addItems(at) {
     { h: t('addHdr.more') }, ...['bird', 'fish', 'car'].map(k),
     '-', k('text'), k('image'), { l: t('addEmoji'), ic: '🙂', a: openEmoji },
     { l: t('addChar'), ic: '🧍', off: charThere(), a: addChar },
-    '-', { h: t('addHdr.own') }, { l: t('addDraw'), ic: '✏️', k: 'P', a: () => setTool('draw') }, { l: t('addPen'), ic: '✒️', a: () => setTool('pen') }
+    '-', { h: t('addHdr.own') }, { l: t('addDraw'), ic: '✏️', k: 'P', a: () => { newDrawing = true; setMode('draw'); } }, { l: t('addPen'), ic: '✒️', a: () => { newDrawing = true; setMode('draw'); setTool('pen'); } }
   ];
 }
 // Shift+A over the stage puts the new thing under the mouse
@@ -1465,42 +1465,195 @@ function addThing(emoji, name) {
   o.base.y = OB().FLOOR - OB().half(o, ctx)[1]; changed();
 }
 
-// tools on the left: move / rotate / scale act on objects; pencil and pen make new shapes
-let tool = 'move', sketch = null;
+// ---- modes like Blender: Object Mode, Edit Mode (move points), Draw Mode (brush, eraser, fill, shapes) ----
+let tool = 'move', sketch = null, emode = 'object', editPt = null, eraseCur = null, newDrawing = false;
+const DEF_TOOL = { object: 'move', edit: 'points', draw: 'brush' };
+const editable = o => o && (o.kind === 'sketch' || o.kind === 'path');
+function setMode(m) {
+  if (is3() && m !== 'object') { toast(t('mode3dLater')); m = 'object'; }
+  if (m === 'edit' && !editable(curObj())) { toast(t('editNeedsDrawing')); m = 'object'; }
+  emode = m; sketch = null; editPt = null; eraseCur = null;
+  document.body.dataset.mode = m; $('modeSel').value = m;
+  setTool(DEF_TOOL[m]);
+}
+$('modeSel').addEventListener('change', e => { setMode(e.target.value); e.target.blur(); });
 function setTool(tl) {
   if (sketch && tl !== tool) sketch = null;
   tool = tl; closeMenu();
   for (const b of document.querySelectorAll('#tools [data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === tl);
-  const drawing = tl === 'draw' || tl === 'pen';
-  $('drawOpts').hidden = !drawing;
-  $('modeLbl').textContent = drawing ? t(tl === 'draw' ? 'addDraw' : 'addPen') : t('modeObj');
-  $('vpHint').textContent = drawing ? t(tl === 'draw' ? 'modeDraw' : 'modePen') : '';
-  cv.style.cursor = drawing ? 'crosshair' : '';
-  if (is3()) { v3?.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tl] || 'translate'); $('modeLbl').textContent = t('modeObj'); $('vpHint').textContent = t('hint3d'); }
+  $('drawOpts').hidden = emode !== 'draw';
+  $('vpHint').textContent = emode === 'draw' ? t('hint.' + tl) : emode === 'edit' ? t('hint.points') : '';
+  cv.style.cursor = emode === 'draw' ? (tl === 'fill' ? 'cell' : tl === 'eraser' ? 'none' : 'crosshair') : '';
+  if (is3()) { v3?.setMode({ move: 'translate', rotate: 'rotate', scale: 'scale' }[tl] || 'translate'); $('vpHint').textContent = t('hint3d'); }
   if (P) fit();
 }
 window.I18N?.onChange(() => setTool(tool));
 document.querySelectorAll('#tools [data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
 $('toolAdd').onclick = e => { const r = e.currentTarget.getBoundingClientRect(); openMenu(r.right + 4, r.top, addItems()); };
 for (const id of ['drawFill', 'drawSmooth']) $(id).onclick = e => e.currentTarget.setAttribute('aria-pressed', e.currentTarget.getAttribute('aria-pressed') !== 'true');
+$('newLayer').onclick = () => { newDrawing = true; selObj = null; changed(); toast(t('newLayerHint')); };
+const pressed = id => $(id).getAttribute('aria-pressed') === 'true';
+const brushW = () => Math.max(1, Math.min(80, +$('drawW').value || 6));
 function toolKeys(e) {
-  if (tool !== 'draw' && tool !== 'pen') return false;
-  if (e.key === 'Escape') { if (sketch) { sketch = null; draw(); } else setTool('move'); return true; }
-  if (e.key === 'Enter' && tool === 'pen' && sketch) { finishSketch(false); return true; }
-  if (e.key === 'Backspace' && tool === 'pen' && sketch) { sketch.pts.pop(); if (!sketch.pts.length) sketch = null; draw(); return true; }
+  const k = e.key.toLowerCase();
+  if (k === 'tab' && !is3() && !e.ctrlKey) {
+    if (emode !== 'object') { setMode('object'); return true; }
+    if (editable(curObj())) { setMode('edit'); return true; }
+    return false;
+  }
+  if (emode === 'draw') {
+    const tk = { b: 'brush', e: 'eraser', f: 'fill', l: 'line' }[k];
+    if (tk && !e.ctrlKey && !e.altKey) { setTool(tk); return true; }
+    if (k === 'escape') { if (sketch) { sketch = null; draw(); } else setMode('object'); return true; }
+    if (k === 'enter' && tool === 'pen' && sketch) { finishStroke(false); return true; }
+    if (k === 'backspace' && tool === 'pen' && sketch) { sketch.pts.pop(); if (!sketch.pts.length) sketch = null; draw(); return true; }
+  }
+  if (emode === 'edit') {
+    if (k === 'escape') { setMode('object'); return true; }
+    if ((k === 'x' || k === 'delete') && editPt) { deletePoint(); return true; }
+    if (['g', 'r', 's', 'i'].includes(k)) return true;
+  }
   return false;
 }
-cv.addEventListener('pointerdown', e => {
-  if (e.button !== 0 || modal) return;
-  const pt = toProj(e);
-  if (tool === 'draw') {
-    e.stopImmediatePropagation(); sketch = { pts: [[pt.x, pt.y]], k: pt.k }; cv.setPointerCapture(e.pointerId); draw(); return;
+// the object's own space (its position, turn and size at this frame)
+function objMatrix(o) {
+  const st = OB().stateAt(o, frame);
+  return (OB().parentMatrix(o, frame) || new DOMMatrix()).translate(st.x, st.y).rotate(st.rot).scale(st.sx || 1e-3, st.sy || 1e-3);
+}
+const toLocal = (o, x, y) => { const q = objMatrix(o).inverse().transformPoint({ x, y }); return [+q.x.toFixed(1), +q.y.toFixed(1)]; };
+const scaleOf = o => { const m = objMatrix(o); return Math.hypot(m.a, m.b) || 1; };
+function drawTarget() {
+  const o = curObj();
+  if (o && o.kind === 'sketch' && !o.hidden && !newDrawing) return o;
+  newDrawing = false;
+  const s = OB().make('sketch', { x: Math.round(P.width / 2), y: Math.round(P.height / 2), color: $('drawColor').value });
+  s.name = ''; s.strokes = []; P.objects.push(s); selObj = s.id;
+  return s;
+}
+function addStroke(worldPts, closed, opts = {}) {
+  if (!worldPts.length) return;
+  const o = drawTarget(), k = scaleOf(o), col = $('drawColor').value;
+  o.strokes.push({ pts: worldPts.map(([x, y]) => toLocal(o, x, y)), color: col, w: +(brushW() / k).toFixed(2), smooth: opts.smooth ?? false, closed, fill: closed && pressed('drawFill') ? col : null });
+  changed();
+}
+function ellipsePts(x0, y0, x1, y1, n = 48) { const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = Math.abs(x1 - x0) / 2, ry = Math.abs(y1 - y0) / 2; return Array.from({ length: n }, (_, i) => [cx + Math.cos(i / n * TAU) * rx, cy + Math.sin(i / n * TAU) * ry]); }
+function shapeEnd(s, e) {
+  let [x, y] = [s.b[0], s.b[1]];
+  if (e?.shiftKey) { const d = Math.max(Math.abs(x - s.a[0]), Math.abs(y - s.a[1])); x = s.a[0] + Math.sign(x - s.a[0] || 1) * d; y = s.a[1] + Math.sign(y - s.a[1] || 1) * d; }
+  return [x, y];
+}
+function finishStroke(closed, e) {
+  const s = sketch; sketch = null; if (!s) return;
+  snapshot();
+  if (s.kind === 'brush') {
+    const p = s.pts; let len = 0; for (let i = 1; i < p.length; i++) len += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
+    if (len < 2 * s.k) { addStroke([p[0]], false); return; }   // a dot
+    const loop = p.length > 8 && Math.hypot(p.at(-1)[0] - p[0][0], p.at(-1)[1] - p[0][1]) < Math.max(20 * s.k, len * 0.08);
+    let pts = simplify(p, 0.6 * s.k); if (loop && pts.length > 3) pts = pts.slice(0, -1);
+    addStroke(pts, loop, { smooth: pressed('drawSmooth') });
+  } else if (s.kind === 'line') addStroke([s.a, s.b], false);
+  else if (s.kind === 'rect') { const [x, y] = shapeEnd(s, e); addStroke([s.a, [x, s.a[1]], [x, y], [s.a[0], y]], true); }
+  else if (s.kind === 'ellipse') { const [x, y] = shapeEnd(s, e); addStroke(ellipsePts(s.a[0], s.a[1], x, y), true); }
+  else if (s.kind === 'pen') { if (s.pts.length >= 2) addStroke(s.pts, closed); else draw(); }
+}
+// eraser: cuts strokes wherever it passes
+function eraseAt(x, y, r) {
+  let hit = false;
+  for (const o of objs2()) {
+    if (o.hidden || (o.kind !== 'sketch' && o.kind !== 'path')) continue;
+    const [lx, ly] = toLocal(o, x, y), lr = r / scaleOf(o);
+    const strokes = o.kind === 'sketch' ? o.strokes : [{ pts: o.pts, closed: o.closed, fill: o.fill ? o.color : null, w: o.lw, color: o.color, smooth: o.smooth }];
+    const out = [];
+    for (const st of strokes) {
+      const near = ([px, py]) => Math.hypot(px - lx, py - ly) <= lr + st.w / 2;
+      if (!st.pts.some(near) && !segNear(st, lx, ly, lr)) { out.push(st); continue; }
+      hit = true;
+      const dense = resample(st.pts, st.closed, Math.max(0.5, lr / 3));
+      let cur = [];
+      for (const p of dense) { if (near(p)) { if (cur.length) out.push({ ...st, pts: cur, closed: false, fill: null }); cur = []; } else cur.push(p.map(v => +v.toFixed(1))); }
+      if (cur.length) out.push({ ...st, pts: cur, closed: false, fill: null });
+    }
+    const kept = out.filter(s => s.pts.length > 1 || (s.pts.length === 1 && strokes.some(o0 => o0.pts.length === 1 && o0 === s)));
+    if (o.kind === 'sketch') o.strokes = kept;
+    else if (hit) { o.kind = 'sketch'; o.strokes = kept; delete o.pts; }
   }
-  if (tool === 'pen') {
+  return hit;
+}
+function segNear(st, x, y, r) {
+  const p = st.pts, n = p.length, lim = (r + st.w / 2) ** 2;
+  for (let i = 0; i < n - 1 + (st.closed ? 1 : 0); i++) {
+    const [ax, ay] = p[i], [bx, by] = p[(i + 1) % n], dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy || 1;
+    const t0 = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l));
+    if ((ax + dx * t0 - x) ** 2 + (ay + dy * t0 - y) ** 2 <= lim) return true;
+  }
+  return false;
+}
+function resample(p, closed, step) {
+  const out = [], pts = closed ? [...p, p[0]] : p;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step));
+    for (let j = 0; j < n; j++) out.push([ax + (bx - ax) * j / n, ay + (by - ay) * j / n]);
+  }
+  if (!closed) out.push(pts.at(-1));
+  return out;
+}
+// fill: click inside a closed shape to paint it (click again with the same colour to clear)
+function fillAt(x, y) {
+  const col = $('drawColor').value, list = objs2().filter(o => !o.hidden && (o.kind === 'sketch' || o.kind === 'path')).reverse();
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  try { return fillIn(list, col, x, y); } finally { ctx.restore(); }
+}
+function fillIn(list, col, x, y) {
+  for (const o of list) {
+    const [lx, ly] = toLocal(o, x, y);
+    if (o.kind === 'path') { if (!o.closed) continue; const pa = new Path2D(); OB().strokePath(pa, o.pts, o.smooth, true); if (ctx.isPointInPath(pa, lx, ly)) { snapshot(); o.fill = !(o.fill && o.color === col) || o.color !== col; o.color = col; changed(); return true; } continue; }
+    for (let i = o.strokes.length - 1; i >= 0; i--) {
+      const st = o.strokes[i]; if (st.pts.length < 3) continue;
+      const pa = new Path2D(); OB().strokePath(pa, st.pts, st.smooth, true);
+      if (st.closed || Math.hypot(st.pts[0][0] - st.pts.at(-1)[0], st.pts[0][1] - st.pts.at(-1)[1]) < 25) {
+        if (ctx.isPointInPath(pa, lx, ly)) { snapshot(); st.closed = true; st.fill = st.fill === col ? null : col; changed(); return true; }
+      }
+    }
+  }
+  toast(t('fillMiss')); return false;
+}
+// Edit Mode: the points of the selected drawing
+function pointsOf(o) { return o.kind === 'path' ? [{ pts: o.pts }] : o.strokes; }
+function nearestPoint(o, x, y, rad) {
+  const m = objMatrix(o); let best = null, bd = rad * rad;
+  pointsOf(o).forEach((st, si) => st.pts.forEach(([px, py], pi) => { const q = m.transformPoint({ x: px, y: py }), d = (q.x - x) ** 2 + (q.y - y) ** 2; if (d < bd) { bd = d; best = { o, si, pi }; } }));
+  return best;
+}
+function deletePoint() {
+  const { o, si, pi } = editPt; snapshot();
+  const st = pointsOf(o)[si]; st.pts.splice(pi, 1);
+  if (o.kind === 'sketch' && st.pts.length < 2) o.strokes.splice(si, 1);
+  if (o.kind === 'path' && o.pts.length < 2) { P.objects = P.objects.filter(x => x !== o); selObj = null; setMode('object'); }
+  editPt = null; changed();
+}
+cv.addEventListener('pointerdown', e => {
+  if (e.button !== 0 || modal || is3()) return;
+  const pt = toProj(e);
+  if (emode === 'draw') {
+    e.stopImmediatePropagation(); cv.setPointerCapture(e.pointerId);
+    if (tool === 'brush') { sketch = { kind: 'brush', pts: [[pt.x, pt.y]], k: pt.k }; draw(); return; }
+    if (tool === 'line' || tool === 'rect' || tool === 'ellipse') { sketch = { kind: tool, a: [pt.x, pt.y], b: [pt.x, pt.y], k: pt.k }; draw(); return; }
+    if (tool === 'eraser') { snapshot(); sketch = { kind: 'erase', k: pt.k, any: false }; if (eraseAt(pt.x, pt.y, brushW() * 1.5)) sketch.any = true; changed(); return; }
+    if (tool === 'fill') { fillAt(pt.x, pt.y); return; }
+    if (tool === 'pen') {
+      if (sketch && sketch.pts.length >= 3) { const [x0, y0] = sketch.pts[0]; if (Math.hypot(pt.x - x0, pt.y - y0) < 12 * pt.k) { finishStroke(true); return; } }
+      if (!sketch) sketch = { kind: 'pen', pts: [], k: pt.k };
+      sketch.pts.push([pt.x, pt.y]); draw(); return;
+    }
+  }
+  if (emode === 'edit') {
     e.stopImmediatePropagation();
-    if (sketch && sketch.pts.length >= 3) { const [x0, y0] = sketch.pts[0]; if (Math.hypot(pt.x - x0, pt.y - y0) < 12 * pt.k) { finishSketch(true); return; } }
-    if (!sketch) sketch = { pts: [], k: pt.k, pen: true };
-    sketch.pts.push([pt.x, pt.y]); draw(); return;
+    const o = curObj(); const hitp = o && editable(o) && nearestPoint(o, pt.x, pt.y, 16 * pt.k);
+    if (hitp) { snapshot(); editPt = hitp; editPt.drag = true; cv.setPointerCapture(e.pointerId); draw(); return; }
+    const other = hitObjects(pt, true) || hitObjects(pt, false);
+    if (other && editable(other)) { selObj = other.id; editPt = null; changed(); }
+    else { editPt = null; draw(); }
+    return;
   }
   if (tool === 'rotate' || tool === 'scale') {
     const hitO = hitObjects(pt, true) || hitObjects(pt, false); if (!hitO) return;
@@ -1511,22 +1664,28 @@ cv.addEventListener('pointerdown', e => {
   }
 }, true);
 cv.addEventListener('pointermove', e => {
-  if (!sketch) return;
+  if (is3()) return;
   const pt = toProj(e);
-  if (sketch.pen) { sketch.hover = [pt.x, pt.y]; draw(); return; }
+  if (emode === 'draw' && tool === 'eraser') { eraseCur = [pt.x, pt.y]; if (sketch && (e.buttons & 1)) { if (eraseAt(pt.x, pt.y, brushW() * 1.5)) { sketch.any = true; changed(); return; } } draw(); return; }
+  if (emode === 'edit' && editPt?.drag && (e.buttons & 1)) {
+    const st = pointsOf(editPt.o)[editPt.si]; st.pts[editPt.pi] = toLocal(editPt.o, pt.x, pt.y); changed(); e.stopImmediatePropagation(); return;
+  }
+  if (!sketch) return;
+  if (sketch.kind === 'pen') { sketch.hover = [pt.x, pt.y]; draw(); return; }
   if (!(e.buttons & 1)) return;
-  const [lx, ly] = sketch.pts[sketch.pts.length - 1];
-  if (Math.hypot(pt.x - lx, pt.y - ly) > 1.5 * pt.k) { sketch.pts.push([pt.x, pt.y]); draw(); }
+  if (sketch.kind === 'brush') { const [lx, ly] = sketch.pts[sketch.pts.length - 1]; if (Math.hypot(pt.x - lx, pt.y - ly) > 1.2 * pt.k) { sketch.pts.push([pt.x, pt.y]); draw(); } }
+  else if (sketch.b) { sketch.b = [pt.x, pt.y]; sketch.shift = e.shiftKey; draw(); }
   e.stopImmediatePropagation();
 }, true);
 cv.addEventListener('pointerup', e => {
-  if (!sketch || sketch.pen) return;
-  const p = sketch.pts, [x0, y0] = p[0], [x1, y1] = p[p.length - 1];
-  let len = 0; for (let i = 1; i < p.length; i++) len += Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]);
-  if (len < 4 * sketch.k) { sketch = null; draw(); return; }
-  finishSketch(p.length > 8 && Math.hypot(x1 - x0, y1 - y0) < Math.max(24 * sketch.k, len * 0.08));
+  if (editPt) editPt.drag = false;
+  if (!sketch || sketch.kind === 'pen') return;
+  if (sketch.kind === 'erase') { if (!sketch.any) undoS.pop(); sketch = null; changed(); return; }
+  if (sketch.b && Math.hypot(sketch.b[0] - sketch.a[0], sketch.b[1] - sketch.a[1]) < 3 * sketch.k) { sketch = null; draw(); return; }
+  finishStroke(false, e);
 }, true);
-cv.addEventListener('dblclick', () => { if (tool === 'pen' && sketch) { sketch.pts.pop(); finishSketch(false); } });
+cv.addEventListener('pointerleave', () => { if (eraseCur) { eraseCur = null; draw(); } });
+cv.addEventListener('dblclick', () => { if (emode === 'draw' && tool === 'pen' && sketch) { sketch.pts.pop(); finishStroke(false); } });
 // fewer points, same shape (Ramer-Douglas-Peucker)
 function simplify(pts, eps) {
   if (pts.length < 3) return pts;
@@ -1539,27 +1698,34 @@ function simplify(pts, eps) {
   if (md <= eps) return [a, b];
   return [...simplify(pts.slice(0, mi + 1), eps).slice(0, -1), ...simplify(pts.slice(mi), eps)];
 }
-function finishSketch(closed) {
-  const s = sketch; sketch = null;
-  let pts = s.pen ? s.pts : simplify(s.pts, 1.2 * s.k);
-  if (closed && !s.pen && pts.length > 3) pts = pts.slice(0, -1);
-  if (pts.length < 2) { draw(); return; }
-  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
-  const cx = Math.round((Math.min(...xs) + Math.max(...xs)) / 2), cy = Math.round((Math.min(...ys) + Math.max(...ys)) / 2);
-  snapshot();
-  const o = OB().make('path', { x: cx, y: cy, color: $('drawColor').value });
-  Object.assign(o, { name: '', pts: pts.map(([x, y]) => [+(x - cx).toFixed(1), +(y - cy).toFixed(1)]), closed, fill: closed && $('drawFill').getAttribute('aria-pressed') === 'true', lw: Math.max(1, Math.min(60, +$('drawW').value || 6)), smooth: !s.pen && $('drawSmooth').getAttribute('aria-pressed') === 'true' });
-  P.objects.push(o); selObj = o.id; changed();
-}
 function drawSketch(hs) {
-  if (!sketch) return;
-  const p = sketch.pts; if (!p.length) return;
   ctx.save(); ctx.lineJoin = ctx.lineCap = 'round';
-  ctx.strokeStyle = $('drawColor').value; ctx.lineWidth = Math.max(1, +$('drawW').value || 6);
-  ctx.beginPath(); p.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-  if (sketch.pen && sketch.hover) ctx.lineTo(...sketch.hover);
-  ctx.stroke();
-  if (sketch.pen) for (const [i, [x, y]] of p.entries()) { ctx.beginPath(); ctx.arc(x, y, (i ? 4 : 6) * hs, 0, TAU); ctx.fillStyle = i ? '#fff' : '#ffa028'; ctx.fill(); ctx.strokeStyle = '#15151a'; ctx.lineWidth = 1.5 * hs; ctx.stroke(); }
+  const col = $('drawColor').value, w = brushW();
+  if (sketch) {
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.beginPath();
+    if (sketch.kind === 'brush' || sketch.kind === 'pen') {
+      sketch.pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      if (sketch.kind === 'pen' && sketch.hover) ctx.lineTo(...sketch.hover);
+      ctx.stroke();
+      if (sketch.kind === 'pen') for (const [i, [x, y]] of sketch.pts.entries()) { ctx.beginPath(); ctx.arc(x, y, (i ? 4 : 6) * hs, 0, TAU); ctx.fillStyle = i ? '#fff' : '#ffa028'; ctx.fill(); ctx.strokeStyle = '#15151a'; ctx.lineWidth = 1.5 * hs; ctx.stroke(); }
+    } else if (sketch.b) {
+      const [x, y] = shapeEnd(sketch, { shiftKey: sketch.shift });
+      if (sketch.kind === 'line') { ctx.moveTo(...sketch.a); ctx.lineTo(...sketch.b); }
+      else if (sketch.kind === 'rect') ctx.rect(sketch.a[0], sketch.a[1], x - sketch.a[0], y - sketch.a[1]);
+      else ellipsePts(sketch.a[0], sketch.a[1], x, y).forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)), ctx.closePath();
+      if (sketch.kind !== 'line' && pressed('drawFill')) { ctx.fillStyle = col; ctx.fill(); }
+      ctx.stroke();
+    }
+  }
+  if (emode === 'draw' && tool === 'eraser' && eraseCur) { ctx.beginPath(); ctx.arc(eraseCur[0], eraseCur[1], w * 1.5, 0, TAU); ctx.lineWidth = 1.5 * hs; ctx.strokeStyle = '#fff'; ctx.stroke(); ctx.setLineDash([3 * hs, 3 * hs]); ctx.strokeStyle = '#15151a'; ctx.stroke(); }
+  const o = emode === 'edit' && curObj();
+  if (o && editable(o)) {
+    const m = objMatrix(o);
+    pointsOf(o).forEach((st, si) => st.pts.forEach(([px, py], pi) => {
+      const q = m.transformPoint({ x: px, y: py }), on = editPt && editPt.si === si && editPt.pi === pi;
+      ctx.beginPath(); ctx.rect(q.x - 3.5 * hs, q.y - 3.5 * hs, 7 * hs, 7 * hs); ctx.fillStyle = on ? '#ffa028' : '#1d1d1d'; ctx.fill(); ctx.lineWidth = 1.2 * hs; ctx.strokeStyle = '#fff'; ctx.stroke();
+    }));
+  }
   ctx.restore();
 }
 // faint grid around the camera, like Blender's 2D views
@@ -1655,7 +1821,7 @@ function syncSpace() {
     select: id => { if (selObj !== id) { selObj = id; changed(); } },
     snapshot: () => snapshot(), changed: quick => { if (quick) { syncObjPanel(); renderTimeline(); } else changed(); }
   });
-  setTool(on && (tool === 'draw' || tool === 'pen') ? 'move' : tool);
+  setMode(on ? 'object' : emode);
   fit();
 }
 $('sp2d').onclick = () => setSpace('2d'); $('sp3d').onclick = () => setSpace('3d');
