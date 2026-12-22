@@ -87,7 +87,8 @@ class Ent:
                 return ' '.join([nw, self.name + 's'] + adj)
             return ' '.join([nw] + adj + [self.name.capitalize() + r.choice(['e', 'en', ''])])
         if self.kind == 'text':
-            return self.text_word + ' "' + self.text + '"'
+            q = ' ' not in self.text and r.random() < 0.5
+            return self.text_word + (' ' + self.text if q else ' "' + self.text + '"')
         if l == 'pl':
             n = pl_case(self.name, case, self.animate, r)
             return ' '.join(adj + [n])
@@ -425,6 +426,7 @@ class PlanGen:
                         m['say'] = strip_pl(m['say'])
         if camera:
             plan['camera'] = camera
+        self.last = (ents, lang)
         return text, plan
 
 

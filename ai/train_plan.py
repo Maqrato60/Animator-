@@ -9,6 +9,7 @@ import torch, torch.nn.functional as F
 from torch.utils.data import IterableDataset, DataLoader
 import plan_model as M
 from plan_data import PlanGen
+from plan_edit import EditGen
 
 ap = argparse.ArgumentParser()
 ap.add_argument('--steps', type=int, default=60000)
@@ -22,7 +23,7 @@ ap.add_argument('--warmup', type=int, default=2000)
 ap.add_argument('--small', action='store_true', help='tiny model for a quick CPU check')
 args = ap.parse_args()
 
-LIN, LOUT = 256, 160
+LIN, LOUT = 384, 160
 cfg = dict(M.CFG, max_in=LIN, max_out=LOUT)
 if args.small:
     cfg.update(d=128, heads=4, enc_layers=2, dec_layers=2, ff=512)
@@ -34,26 +35,49 @@ class Stream(IterableDataset):
 
     def __iter__(self):
         w = torch.utils.data.get_worker_info()
-        g = PlanGen(self.seed * 1000 + (w.id if w else 0) + int(time.time()) % 100000)
+        g = EditGen(self.seed * 1000 + (w.id if w else 0) + int(time.time()) % 100000)
         while True:
-            t, p = g.sentence()
-            prog = M.plan_to_prog(p)
+            t, prog = g.example()
             if len(prog) > LOUT - 2:
                 continue
             yield torch.tensor(M.enc_text(t, LIN)), torch.tensor(M.enc_prog(prog, LOUT))
 
 
+def expand(s):
+    """Hand-written programs: 'name=kot' and 'text=hello_world' are spelled out."""
+    out = []
+    for w in s.split():
+        if w.startswith(('name=', 'text=')):
+            k, v = w.split('=', 1); out += [k] + M.spell(v.replace('_', ' '))
+        else:
+            out.append(w)
+    return out
+
+
+def hand_item(h):
+    from plan_edit import with_scene
+    inp = with_scene(h.get('scene'), h['text'])
+    prog = expand(h['program']) if 'program' in h else ['intent:new'] + M.plan_to_prog(h['plan'])
+    return inp, prog
+
+
+def canon(prog):
+    """Programs that give the same result compare equal (object order inside a new plan is free)."""
+    if prog[:1] == ['intent:new']:
+        return 'new ' + json.dumps(M.prog_to_plan(prog[1:]), sort_keys=True)
+    return ' '.join(prog)
+
+
 def evaluate(model, dev, items):
-    """items: list of (text, plan). Exact-match rate of the whole plan."""
+    """items: list of (input text, program). Exact-match rate."""
     model.eval(); ok = 0; fails = []
     for i in range(0, len(items), 64):
         chunk = items[i:i + 64]
         src = torch.tensor([M.enc_text(t, LIN) for t, _ in chunk], device=dev)
         outs = model.generate(src, LOUT)
         for (t, p), o in zip(chunk, outs):
-            got = M.prog_to_plan(o)
-            want = M.prog_to_plan(M.plan_to_prog(p))
-            if json.dumps(got, sort_keys=True) == json.dumps(want, sort_keys=True):
+            got, want = canon(o), canon(p)
+            if got == want:
                 ok += 1
             else:
                 fails.append((t, want, got))
@@ -84,9 +108,9 @@ def main():
     stop = {'now': False}
     signal.signal(signal.SIGINT, lambda *a: stop.update(now=True))
 
-    held = [PlanGen(424242).sentence() for _ in range(512)]
+    eg = EditGen(424242); held = [eg.example() for _ in range(512)]
     hand_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'plan_tests.json')
-    hand = [(h['text'], h['plan']) for h in json.load(open(hand_path, encoding='utf-8'))] if os.path.exists(hand_path) else []
+    hand = [hand_item(h) for h in json.load(open(hand_path, encoding='utf-8'))] if os.path.exists(hand_path) else []
 
     dl = DataLoader(Stream(step + 1), batch_size=args.batch, num_workers=args.workers if dev == 'cuda' else 2, pin_memory=dev == 'cuda')
     use_amp = dev == 'cuda'

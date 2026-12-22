@@ -100,7 +100,7 @@
     return layerNorm(x, n, 'en');
   }
 
-  function generate(text, maxLen) {
+  function generate(text, maxLen, probs) {
     const ids = [];
     for (const c of text.slice(0, C.max_in - 1)) ids.push(IN.has(c) ? IN.get(c) : IN.has(c.toLowerCase()) ? IN.get(c.toLowerCase()) : 3);
     ids.push(2);
@@ -129,6 +129,8 @@
       }
       const logits = linear(layerNorm(x, 1, 'dn'), 1, 'head', OUT.length);
       let best = 0; for (let i = 1; i < logits.length; i++) if (logits[i] > logits[best]) best = i;
+      let z = 0; for (let i = 0; i < logits.length; i++) z += Math.exp(logits[i] - logits[best]);
+      if (probs) probs.push(1 / z);
       if (best === 2) break;
       if (best > 2) out.push(OUT[best]);
       tok = best;
@@ -138,17 +140,38 @@
 
   // ---- token program -> plan (mirrors prog_to_plan in ai/plan_model.py) ----
   const isId = t => /^o\d+$/.test(t), isNum = t => /^#\d+$/.test(t);
-  function toPlan(toks) {
-    const plan = { background: null, objects: [] }, objs = {};
+  function toPlan(toks, base) {
+    const plan = base ? JSON.parse(JSON.stringify(base)) : { background: null, objects: [] }, objs = {};
+    plan.objects = plan.objects || [];
+    for (const o of plan.objects) { o.motions = o.motions || []; objs[o.id] = o; }
     let cur = null, curm = null, curc = null, i = 0;
     const n = toks.length;
     const takeStr = j => { let s = ''; while (j < n && toks[j].startsWith('ch:')) s += toks[j++].slice(3); if (toks[j] === '/') j++; return [s.trim(), j]; };
     while (i < n) {
       const t = toks[i], nx = toks[i + 1] || '', n2 = toks[i + 2] || '';
       if (t === 'bg' && nx.startsWith('bg:')) { plan.background = { kind: nx.slice(3) }; curm = curc = null; i += 2; continue; }
+      if (t === 'obj' && isId(nx) && n2.startsWith('k:') && objs[nx]) { cur = objs[nx]; curm = curc = null; i += 3; continue; }
       if (t === 'obj' && isId(nx) && n2.startsWith('k:')) { cur = { id: nx, kind: n2.slice(2), motions: [] }; objs[nx] = cur; plan.objects.push(cur); curm = curc = null; i += 3; continue; }
       if (t === 'mot' && objs[nx] && n2.startsWith('m:')) { curm = { type: n2.slice(2) }; objs[nx].motions.push(curm); curc = null; i += 3; continue; }
       if (t === 'cam' && nx.startsWith('c:')) { curc = { type: nx.slice(2) }; (plan.camera = plan.camera || []).push(curc); curm = null; i += 2; continue; }
+      // edits of the current scene
+      if (t === 'set' && objs[nx]) { cur = objs[nx]; curm = curc = null; i += 2; continue; }
+      if (t === 'del' && objs[nx]) { plan.objects = plan.objects.filter(o => o.id !== nx); delete objs[nx]; cur = curm = curc = null; i += 2; continue; }
+      if (t === 'nomot' && objs[nx]) {
+        const o = objs[nx];
+        if (n2.startsWith('m:')) { o.motions = o.motions.filter(m => m.type !== n2.slice(2)); i += 3; } else { o.motions = []; i += 2; }
+        cur = curm = curc = null; continue;
+      }
+      if (t === 'mod' && objs[nx] && n2.startsWith('m:')) {
+        const o = objs[nx], ty = n2.slice(2);
+        curm = o.motions.filter(m => m.type === ty).pop() || null;
+        if (!curm) { curm = { type: ty }; o.motions.push(curm); }
+        cur = o; curc = null; i += 3; continue;
+      }
+      if (t === 'swap' && objs[nx] && n2.startsWith('k:')) {
+        const o = objs[nx]; o.kind = n2.slice(2); delete o.name; delete o.text; delete o.emoji; delete o.color; delete o.drawing;
+        cur = o; curm = curc = null; i += 3; continue;
+      }
       const tg = curc || curm;
       if ((t === 'name' || t === 'text') && cur && !curm && !curc) { const [s, j] = takeStr(i + 1); if (s) cur[t] = s; i = j; continue; }
       if (t === 'say' && curm) { const [s, j] = takeStr(i + 1); curm.say = s; i = j; continue; }
@@ -172,25 +195,71 @@
         if (m.target && !objs[m.target]) delete m.target;
         if (m.to && !objs[m.to.target]) delete m.to;
       }
-      if (o.kind === 'thing') o.emoji = o.name && tagger.findEmoji ? (tagger.findEmoji(o.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l')) || null) : null;
+      if (o.kind === 'thing' && o.emoji === undefined) o.emoji = o.name && tagger.findEmoji ? (tagger.findEmoji(o.name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l')) || null) : null;
       if (o.kind === 'thing' && !o.name) o.kind = 'box';
     }
     plan.unknown = [];
     return plan;
   }
 
+  // ---- the scene as the model sees it (mirrors summary() in ai/plan_edit.py) ----
+  function summary(plan) {
+    if (!plan || !plan.objects || !plan.objects.length) return '[] ';
+    const parts = plan.objects.map(o => {
+      const s = [o.id, o.name || o.text || o.kind];
+      if (o.color) s.push(o.color);
+      if (o.size) s.push(o.size);
+      if (o.motions && o.motions.length) s.push(':' + o.motions.map(m => m.type).join(','));
+      return s.join(' ');
+    });
+    return '[' + (plan.background && plan.background.kind ? 'bg ' + plan.background.kind + '; ' : '') + parts.join('; ') + '] ';
+  }
+  function withIds(scene) {   // the model refers to objects as o1, o2...
+    if (!scene || !scene.objects) return null;
+    const sc = JSON.parse(JSON.stringify(scene));
+    let n = Math.max(0, ...sc.objects.map(o => /^o\d+$/.test(o.id || '') ? +o.id.slice(1) : 0));
+    for (const o of sc.objects) if (!/^o\d+$/.test(o.id || '')) o.id = 'o' + (++n);
+    return sc;
+  }
+
+  // Think first: what kind of message is it, what exactly should change, and how sure are we.
+  // -> { intent: 'new'|'edit'|'question'|'chat'|'ask', ask: 'which'|'value'|'what'|null,
+  //      plan (the full scene after this message), confidence 0..1, unsure, tokens }
+  function think(text, scene) {
+    const s = String(text || '').trim();
+    const sc = withIds(scene);
+    const probs = [];
+    let toks;
+    try { toks = generate(summary(sc) + s, C.max_out, probs); } catch (e) { toks = []; }
+    const head = toks[0] || 'ask:what';
+    const r = { intent: 'ask', ask: null, plan: null, confidence: 0, unsure: true, tokens: toks };
+    if (head.startsWith('ask:')) { r.ask = head.slice(4); }
+    else if (head.startsWith('intent:')) r.intent = head.slice(7);
+    // confidence: the weakest decision, ignoring spelled letters (names are copied, not decided)
+    let conf = 1;
+    toks.forEach((t, i) => { if (!t.startsWith('ch:') && probs[i] !== undefined) conf = Math.min(conf, probs[i]); });
+    r.confidence = Math.round(conf * 100) / 100;
+    if (r.intent === 'new') r.plan = toPlan(toks.slice(1));
+    else if (r.intent === 'edit') r.plan = toPlan(toks.slice(1), sc);
+    if ((r.intent === 'new' || r.intent === 'edit') && r.plan && !r.plan.objects.length && r.intent === 'new') { r.intent = 'ask'; r.ask = 'what'; r.plan = null; }
+    r.unsure = r.intent === 'ask' || r.confidence < 0.5;
+    if (r.plan) r.plan.by = 'planner';
+    return r;
+  }
+
   const oldParse = tagger.parse;
   function plan(text) {
     const s = String(text || '').trim();
     if (!s) return oldParse(s);
-    let p = null;
-    try { p = toPlan(generate(s, C.max_out)); } catch (e) { p = null; }
-    if (!p || !p.objects.length) return oldParse(s);
-    p.by = 'planner';
-    return p;
+    const r = think(s, null);
+    if (r.intent !== 'new' || !r.plan || !r.plan.objects.length) return oldParse(s);
+    return r.plan;
   }
   tagger.parse = plan;
   tagger.plan = plan;
-  tagger.tokens = text => generate(String(text || ''), C.max_out);
+  tagger.think = think;
+  tagger.summary = summary;
+  tagger.tokens = (text, scene) => generate(summary(withIds(scene)) + String(text || ''), C.max_out);
+  tagger._raw = input => generate(input, C.max_out);   // for ai/plan_parity.py
   tagger.planner = { version: W.version, step: W.step };
 })();

@@ -697,5 +697,364 @@
     }
    ]
   }
+ },
+ {
+  "text": "siema",
+  "program": "intent:chat"
+ },
+ {
+  "text": "elo",
+  "program": "intent:chat"
+ },
+ {
+  "text": "dobry wieczór",
+  "program": "intent:chat"
+ },
+ {
+  "text": "salut",
+  "program": "intent:chat",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "motions": [
+      {
+       "type": "walk"
+      },
+      {
+       "type": "jump"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "danke",
+  "program": "intent:chat"
+ },
+ {
+  "text": "servus",
+  "program": "intent:chat"
+ },
+ {
+  "text": "co umiesz?",
+  "program": "intent:question"
+ },
+ {
+  "text": "what can you do?",
+  "program": "intent:question",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "dog",
+     "motions": [
+      {
+       "type": "run"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "zrób wyświetlający się i znikający napis kermurek",
+  "program": "intent:new obj o1 k:text text=kermurek mot o1 m:fade_in mot o1 m:fade_out"
+ },
+ {
+  "text": "napis kermurek miga",
+  "program": "intent:new obj o1 k:text text=kermurek mot o1 m:pulse"
+ },
+ {
+  "text": "bez bujania",
+  "program": "intent:edit nomot o1 m:swing",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "ball",
+     "motions": [
+      {
+       "type": "swing"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "kot nie skacze",
+  "program": "intent:edit nomot o1 m:jump",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "motions": [
+      {
+       "type": "walk"
+      },
+      {
+       "type": "jump"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "mysz",
+     "motions": [
+      {
+       "type": "run"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "niech kot będzie czerwony",
+  "program": "intent:edit set o1 color #e63946",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "motions": [
+      {
+       "type": "walk"
+      },
+      {
+       "type": "jump"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "mysz",
+     "motions": [
+      {
+       "type": "run"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "usuń mysz",
+  "program": "intent:edit del o2",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "motions": [
+      {
+       "type": "walk"
+      },
+      {
+       "type": "jump"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "mysz",
+     "motions": [
+      {
+       "type": "run"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "szybciej",
+  "program": "intent:edit mod o1 m:run speed e:fast",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "dog",
+     "motions": [
+      {
+       "type": "run"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "make the dog bigger",
+  "program": "intent:edit set o1 size e:big",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "dog",
+     "motions": [
+      {
+       "type": "run"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "zamień kota na psa",
+  "program": "intent:edit swap o1 k:thing name=pies",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "motions": [
+      {
+       "type": "walk"
+      },
+      {
+       "type": "jump"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "mysz",
+     "motions": [
+      {
+       "type": "run"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "dodaj słońce",
+  "program": "intent:edit obj o2 k:sun",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "motions": [
+      {
+       "type": "walk"
+      },
+      {
+       "type": "jump"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "zmień tło na noc",
+  "program": "intent:edit bg bg:night",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "motions": [
+      {
+       "type": "walk"
+      },
+      {
+       "type": "jump"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "a teraz gwiazda się kręci",
+  "program": "intent:edit mot o1 m:spin",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "star",
+     "motions": [
+      {
+       "type": "jump"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "zmień kolor",
+  "program": "ask:which",
+  "scene": {
+   "background": null,
+   "objects": [
+    {
+     "id": "o1",
+     "kind": "thing",
+     "name": "kot",
+     "motions": [
+      {
+       "type": "walk"
+      },
+      {
+       "type": "jump"
+      }
+     ]
+    },
+    {
+     "id": "o2",
+     "kind": "thing",
+     "name": "mysz",
+     "motions": [
+      {
+       "type": "run"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ {
+  "text": "asdfgh qwrt",
+  "program": "ask:what"
+ },
+ {
+  "text": "piłka skacze, ale nie toczy się",
+  "program": "intent:new obj o1 k:ball mot o1 m:jump"
  }
 ]

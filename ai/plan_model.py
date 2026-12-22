@@ -15,11 +15,11 @@ RELS = ['on', 'under', 'next_to', 'left_of', 'right_of', 'above', 'behind', 'in'
 PLACES = ['left', 'right', 'center', 'top', 'bottom']
 CAMS = ['zoom_in', 'zoom_out', 'pan', 'follow', 'shake']
 COLOR_HEX = sorted({v[0] for v in V.COLORS.values()})
-FIELDS = ['bg', 'obj', 'mot', 'cam', 'name', 'text', 'color', 'size', 'count', 'at', 'place', 'dir', 'speed', 'times', 'height', 'target', 'to', 'dur', 'delay', 'with', 'say', '/']
+FIELDS = ['intent:new', 'intent:edit', 'intent:question', 'intent:chat', 'ask:which', 'ask:value', 'ask:what', 'set', 'del', 'nomot', 'mod', 'swap', 'bg', 'obj', 'mot', 'cam', 'name', 'text', 'color', 'size', 'count', 'at', 'place', 'dir', 'speed', 'times', 'height', 'target', 'to', 'dur', 'delay', 'with', 'say', '/']
 ENUMS = sorted(set(V.DIRS) | set(V.SPEEDS) | set(V.HEIGHTS) | {'small', 'big', 'medium'})
 MAXN = 24
 NUMS = ['#%d' % i for i in range(MAXN + 1)]
-IDS = ['o%d' % i for i in range(1, 13)]
+IDS = ['o%d' % i for i in range(1, 17)]
 CHARS = list("abcdefghijklmnopqrstuvwxyz0123456789 ąćęłńóśźżäöüßéèêàâçîïôûùœ'-.,!?\"")
 SPECIAL = ['<pad>', '<bos>', '<eos>', '<unk>']
 
@@ -174,7 +174,7 @@ def enc_prog(p, L):
 
 
 # ---------- model ----------
-CFG = dict(d=320, heads=8, enc_layers=6, dec_layers=4, ff=1280, max_in=256, max_out=160, drop=0.1)
+CFG = dict(d=320, heads=8, enc_layers=6, dec_layers=4, ff=1280, max_in=384, max_out=160, drop=0.1)
 
 
 class MHA(nn.Module):
