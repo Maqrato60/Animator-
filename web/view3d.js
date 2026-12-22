@@ -168,12 +168,24 @@
   function create(canvas, api) {
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
-    renderer.outputColorSpace = T.SRGBColorSpace;
+    renderer.outputColorSpace = T.SRGBColorSpace; renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap;
     const scene = new T.Scene(); scene.background = new T.Color('#393939');
     const world = new T.Group(); world.rotation.x = -Math.PI / 2; scene.add(world);
-    scene.add(new T.HemisphereLight('#ffffff', '#555560', 0.9));
-    if (A.RoomEnvironment) { const pm = new T.PMREMGenerator(renderer); scene.environment = pm.fromScene(new A.RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.6; }
+    const hemi = new T.HemisphereLight('#ffffff', '#555560', 0.9); scene.add(hemi);
+    let envTex = null; if (A.RoomEnvironment) { const pm = new T.PMREMGenerator(renderer); envTex = pm.fromScene(new A.RoomEnvironment(), 0.04).texture; }
     const fill = new T.DirectionalLight('#ffffff', 0.5); fill.position.set(-4, 6, 8); scene.add(fill);
+    // viewport shading, like Blender's header buttons (Z): wireframe, solid, material preview, rendered
+    let shading = 'solid';
+    function applyShading(mode) {
+      const rendered = mode === 'rendered';
+      hemi.intensity = rendered ? 0.25 : mode === 'material' ? 0.5 : 0.9; fill.visible = !rendered;
+      scene.environment = mode === 'material' || rendered ? envTex : null; scene.environmentIntensity = rendered ? 0.35 : 0.8;
+      for (const e of nodes.values()) {
+        const u = e.node.userData;
+        if (u.light) { u.light.visible = rendered; u.light.castShadow = rendered; }
+        if (u.mesh) { u.mesh.material.wireframe = mode === 'wire'; u.mesh.castShadow = u.mesh.receiveShadow = rendered; }
+      }
+    }
     // floor grid and the red X / green Y axes, viewport only (layer 1)
     const helpers = new T.Group(); scene.add(helpers);
     const grid = new T.GridHelper(40, 40, '#555555', '#474747'); helpers.add(grid);
@@ -227,7 +239,8 @@
         const hit = new T.Mesh(new T.ConeGeometry(0.8, 1.1, 4).rotateX(-Math.PI / 2).translate(0, 0, -0.55), new T.MeshBasicMaterial({ visible: false })); hit.layers.set(1); node.add(hit);
       } else if (o.kind === 'light') {
         node = new T.Group();
-        const L = new T.DirectionalLight('#ffffff', 2.2); L.position.set(0, 0, 0); const tg = new T.Object3D(); tg.position.set(0, 0, -1); node.add(L, tg); L.target = tg; node.userData.light = L;
+        const L = new T.DirectionalLight('#ffffff', 2.6); L.position.set(0, 0, 0); const tg = new T.Object3D(); tg.position.set(0, 0, -1); node.add(L, tg); L.target = tg; node.userData.light = L;
+        L.shadow.mapSize.set(2048, 2048); Object.assign(L.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 0.1, far: 60 }); L.shadow.bias = -0.0005; L.shadow.normalBias = 0.02;
         const pts = []; for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; pts.push(new T.Vector3(Math.cos(a) * 0.25, Math.sin(a) * 0.25, 0), new T.Vector3(Math.cos(a) * 0.45, Math.sin(a) * 0.45, 0)); }
         pts.push(new T.Vector3(0, 0, 0), new T.Vector3(0, 0, -2.5));
         const ln = new T.LineSegments(new T.BufferGeometry().setFromPoints(pts), lineMat('#111111')); ln.layers.set(1); node.add(ln); node.userData.lines = ln;
@@ -300,7 +313,7 @@
     }
     function render() {
       if (!api.active()) return;
-      rendering = true; sync(api.frame());
+      rendering = true; sync(api.frame()); applyShading(shading);
       if (ed.on) { const o = curO(), n = nodeOf(o); if (o?.mesh && n) drawOverlay(o, n); else overlay.visible = false; }
       const P = api.project(), cam = camView && sceneCam();
       renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.setClearColor('#393939'); renderer.clear();
@@ -320,9 +333,9 @@
     // a frame of the final animation (export): through the scene camera, no helpers
     const off = { r: null };
     function renderTo(frame, w, h) {
-      sync(frame);
+      sync(frame); applyShading('rendered');
       const cam = sceneCam() || view;
-      if (!off.r) { off.c = document.createElement('canvas'); off.r = new T.WebGLRenderer({ canvas: off.c, antialias: true, preserveDrawingBuffer: true }); off.r.outputColorSpace = T.SRGBColorSpace; }
+      if (!off.r) { off.c = document.createElement('canvas'); off.r = new T.WebGLRenderer({ canvas: off.c, antialias: true, preserveDrawingBuffer: true }); off.r.outputColorSpace = T.SRGBColorSpace; off.r.shadowMap.enabled = true; off.r.shadowMap.type = T.PCFSoftShadowMap; }
       off.r.setPixelRatio(1); off.r.setSize(w, h, false);
       const keep = cam.layers.mask; if (cam !== view) lensFov(cam, w / h); else { view.aspect = w / h; view.updateProjectionMatrix(); }
       cam.layers.set(0); gh.visible = false;
@@ -330,6 +343,7 @@
       off.r.render(scene, cam);
       scene.background = new T.Color('#393939'); gh.visible = true; cam.layers.mask = keep;
       if (cam === view) { view.aspect = W / H; view.updateProjectionMatrix(); }
+      applyShading(shading);
       return off.c;
     }
     const ray = new T.Raycaster(); ray.layers.enableAll(); ray.params.Line.threshold = 0.08;
@@ -969,7 +983,8 @@
     }
     return {
       render, resize, renderTo, setView, setMode: m => gizmo.setMode(m), key, setEdit, setDraw, setSculpt, startModal, startTool2, subdivide: opSubdivide, extrude: () => opExtrude(), merge: opMerge, del: opDelete, face: opFace, median, setMedian, dims: o => dims(o),
-      get camView() { return camView; }, get dragging() { return dragging; }, get editing() { return ed.on; }, get drawing() { return dr.on; }, get sculpting() { return sc.on; }, get modal() { return !!(modal || tool2); },
+      get camView() { return camView; }, get dragging() { return dragging; }, get editing() { return ed.on; }, get drawing() { return dr.on; }, get sculpting() { return sc.on; }, get shading() { return shading; }, set shading(m) { shading = m; render(); },
+      stats: () => { let v = 0, f = 0, sv = 0; for (const o of api.project().objects) if (o.d3 && MESH_KINDS.includes(o.kind) && !o.hidden) { const m = applyMods(meshOf(o), o.mods); v += m.v.length; f += m.f.length; } if (ed.on) sv = ed.sel.size; return { v, f, sv, ev: ed.on ? (curO()?.mesh?.v.length || 0) : 0 }; }, get modal() { return !!(modal || tool2); },
       get selMode() { return ed.mode; }, set selMode(n) { ed.mode = n; render(); }, get selCount() { return ed.sel.size; },
       screenOf: (id, p) => { const n = nodes.get(id)?.node; return n ? toScreen(n.localToWorld(new T.Vector3(...p))) : null; }
     };

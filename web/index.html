@@ -176,6 +176,10 @@ body:not([data-mode=sculpt]) #sculptOpts{display:none!important}body[data-mode=s
 .modc{background:#303030;border-radius:4px;margin:6px 4px;padding:6px 8px}.modc .mh{display:flex;align-items:center;gap:6px;font-weight:600;margin-bottom:6px}.modc .mh span{flex:1}.modc .mh button{padding:2px 7px;font-size:12px}
 .modc .row,.matp .row{display:flex;align-items:center;gap:6px;margin:3px 0}.modc label,.matp label{min-width:90px;color:#aaa;font-size:12px}.modc input[type=number]{width:70px}.matp input[type=range]{flex:1}
 .axb button{padding:2px 9px}.addmod{margin:6px 4px;display:flex;gap:6px}.addmod select{flex:1}.matp{padding:6px 8px}
+#status{display:flex;gap:8px;align-items:center;padding:2px 10px;font-size:11.5px;color:#9a9a9a;background:#1d1d1d;border-top:1px solid #000;white-space:nowrap;overflow:hidden}#status .sp{flex:1}
+.rec[aria-pressed=true]{color:#ff4040}.rec{font-size:14px}
+.coll{display:flex;align-items:center;gap:4px;padding:2px 6px;font-size:13px}.coll span{flex:1}.coll button{padding:0 4px;background:none;border:0}.lay.in{padding-left:26px}
+.shz{margin-right:4px}
 </style>
 </head>
 <body>
@@ -218,7 +222,7 @@ body:not([data-mode=sculpt]) #sculptOpts{display:none!important}body[data-mode=s
     <div id="vpHdr"><select id="modeSel" aria-label="Mode"><option value="object" data-i18n="modeObj">Object Mode</option><option value="edit" data-i18n="modeEdit">Edit Mode</option><option value="sculpt" data-i18n="modeSculpt">Sculpt Mode</option><option value="draw" data-i18n="modeDrawM">Draw Mode</option></select><span id="modeLbl" hidden></span><span class="selm only3d" role="group" aria-label="Select mode"><button id="selV" aria-pressed="true" data-i18n-title="selV">◦ <span data-i18n="selVs">Vertex</span></button><button id="selE" aria-pressed="false" data-i18n-title="selE">⟋ <span data-i18n="selEs">Edge</span></button><button id="selF" aria-pressed="false" data-i18n-title="selF">▰ <span data-i18n="selFs">Face</span></button></span>
       <span id="drawOpts" hidden><label for="drawColor" data-i18n="drawColor">Colour</label><input type="color" id="drawColor" value="#ffa028"><label for="drawW" data-i18n="drawSize">Size</label><input type="number" id="drawW" min="1" max="80" value="6"><button id="drawFill" aria-pressed="false" data-i18n="drawFill">Fill</button><button id="drawSmooth" aria-pressed="true" data-i18n="drawSmooth">Smooth</button><button id="newLayer" data-i18n="newLayer">+ New drawing</button></span>
       <span id="sculptOpts"><select id="scBrush" aria-label="Brush"><option value="draw" data-i18n="sc.draw">Draw</option><option value="smooth" data-i18n="sc.smooth">Smooth</option><option value="grab" data-i18n="sc.grab">Grab</option><option value="inflate" data-i18n="sc.inflate">Inflate</option><option value="flatten" data-i18n="sc.flatten">Flatten</option></select><label for="scRad" data-i18n="sc.radius">Radius</label><input type="number" id="scRad" min="5" max="400" value="50"><label for="scStr" data-i18n="sc.strength">Strength</label><input type="number" id="scStr" min="0.05" max="1" step="0.05" value="0.5"></span><span id="vpHint"></span><span class="sp"></span>
-      <div class="zoom only3d"><button id="vFront" data-i18n="vFront">Front</button><button id="vRight" data-i18n="vRight">Right</button><button id="vTop" data-i18n="vTop">Top</button><button id="vCam" aria-pressed="false" data-i18n="vCam">Camera</button><button id="vHome" data-i18n-title="mFit" data-i18n-aria="mFit"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
+      <div class="zoom only3d shz" role="group" aria-label="Shading"><button id="sh_wire" aria-pressed="false" data-i18n-title="sh.wire">◇</button><button id="sh_solid" aria-pressed="true" data-i18n-title="sh.solid">●</button><button id="sh_material" aria-pressed="false" data-i18n-title="sh.material">◐</button><button id="sh_rendered" aria-pressed="false" data-i18n-title="sh.rendered">☀</button></div><div class="zoom only3d"><button id="vFront" data-i18n="vFront">Front</button><button id="vRight" data-i18n="vRight">Right</button><button id="vTop" data-i18n="vTop">Top</button><button id="vCam" aria-pressed="false" data-i18n="vCam">Camera</button><button id="vHome" data-i18n-title="mFit" data-i18n-aria="mFit"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button></div>
       <div class="zoom only2d"><button id="zOut" data-i18n-title="zOut" data-i18n-aria="zOut">−</button><button id="zFit" data-i18n-title="zFit" data-i18n-aria="zFit"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button><button id="zIn" data-i18n-title="zIn" data-i18n-aria="zIn">+</button></div>
     </div></section>
   <section id="bottom">
@@ -229,6 +233,8 @@ body:not([data-mode=sculpt]) #sculptOpts{display:none!important}body[data-mode=s
         <button id="play" class="pri" aria-label="Play" data-i18n-title="play"><svg class="i" viewBox="0 0 24 24" id="playIco"><path d="M7 4v16l13-8z" fill="currentColor"/></svg></button>
         <button id="next" data-i18n-aria="next" data-i18n-title="next"><svg class="i" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
         <span id="fr">1 / 24</span>
+        <button id="autoKey" aria-pressed="false" data-i18n-title="autoKeyT" class="rec">●</button>
+        <label for="endF" class="note" data-i18n="endF">End</label><input type="number" id="endF" min="2" max="600" style="width:58px">
       </div>
       <span class="sep"></span>
       <div class="grp">
@@ -319,6 +325,7 @@ body:not([data-mode=sculpt]) #sculptOpts{display:none!important}body[data-mode=s
     </section>
   </aside>
 </main>
+<footer id="status"></footer>
 
 <div id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT">
   <div>
@@ -337,6 +344,8 @@ body:not([data-mode=sculpt]) #sculptOpts{display:none!important}body[data-mode=s
 <script src="gif.js"></script>
 <script src="scene-ai-weights.js"></script>
 <script src="scene-ai.js"></script>
+<script src="chat-vocab.js"></script>
+<script src="figures.js"></script>
 <script src="objects.js"></script>
 <script src="vendor/three-bundle.js"></script>
 <script src="view3d.js"></script>

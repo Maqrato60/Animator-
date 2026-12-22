@@ -212,7 +212,7 @@ function prevEase(f) { let e = 'smooth'; for (const k of P.keys) if (k.frame < f
 let saveT;
 function changed(all) {
   if (all) syncFields();
-  renderTimeline(); draw(); syncSel(); renderLayers();
+  renderTimeline(); draw(); syncSel(); renderLayers(); updateStatus();
   clearTimeout(saveT);
   saveT = setTimeout(() => { try { localStorage.setItem('animator.project.v1', JSON.stringify(P)); } catch (e) {} }, 300);
 }
@@ -716,6 +716,7 @@ function bkeys(e) {
     else if (k === 'x' || k === 'y') { modal.axis = modal.axis === k ? null : k; modalMove(mouse); }
     e.preventDefault(); return true;
   }
+  if (e.key === 'F12') { renderImage(); return true; }
   if (m && is3() && v3?.editing && v3.key(e)) return true;
   if (m && is3() && emode === 'object' && /^[0-3]$/.test(e.key) && isMesh3(curObj())) {   // Ctrl+0..3: Subdivision Surface levels, like Blender
     const o = curObj(), ss = (o.mods || []).find(x => x.type === 'subsurf');
@@ -726,6 +727,7 @@ function bkeys(e) {
   if (is3()) {
     if (k === 'tab' && !e.ctrlKey) { if (v3?.modal) return true; setMode(emode === 'edit' ? 'object' : 'edit'); return true; }
     if (k === 'n' && !e.ctrlKey && !e.altKey && !v3?.modal) { toggleN(); return true; }
+    if (k === 'z' && !e.altKey && !e.shiftKey && !v3?.modal && emode !== 'sculpt') { shadingMenu(); return true; }
     if (emode === 'sculpt') {
       const br = { x: 'draw', s: 'smooth', g: 'grab', i: 'inflate', t: 'flatten' }[k];
       if (br && !e.altKey) { $('scBrush').value = br; return true; }
@@ -877,6 +879,7 @@ $('ease').addEventListener('change', e => {
 
 // scene fields
 function syncFields() {
+  if ($('endF') && document.activeElement !== $('endF')) $('endF').value = P.length; $('autoKey')?.setAttribute('aria-pressed', !!P.autoKey);
   $('name').value = P.name; $('bgKind').value = P.bgKind || 'plain'; $('fps').value = P.fps; $('len').value = P.length; $('bg').value = P.background;
   $('loop').setAttribute('aria-pressed', P.loop); $('loop').textContent = P.loop ? t('on') : t('off');
   if (frame >= P.length) frame = P.length - 1;
@@ -1073,15 +1076,21 @@ const objName = o => o.name && o.name !== o.kind ? o.name : (o.kind === 'text' ?
 function renderLayers() {
   const el = $('layers'); if (!el) return;
   const L = vis();
-  const rows = [...L].reverse().map(o => `<div class="lay${o.id === selObj ? ' on' : ''}${o.hidden ? ' off' : ''}" role="option" aria-selected="${o.id === selObj}" data-id="${o.id}">${o.kind === 'thing' && o.emoji ? `<i class="sw emo1">${esc(o.emoji)}</i>` : `<i class="sw" style="background:${esc(o.color)}"></i>`}<span>${esc(objName(o))}</span><button data-eye="${o.id}" aria-label="${t('hide')}">${o.hidden ? EYE_OFF : EYE}</button></div>`);
+  const rows = [...L].reverse().map(o => `<div class="lay${o.figPart ? ' in' : ''}${o.id === selObj ? ' on' : ''}${o.hidden ? ' off' : ''}" role="option" aria-selected="${o.id === selObj}" data-id="${o.id}">${o.kind === 'thing' && o.emoji ? `<i class="sw emo1">${esc(o.emoji)}</i>` : `<i class="sw" style="background:${esc(o.color)}"></i>`}<span>${esc(objName(o))}</span><button data-eye="${o.id}" aria-label="${t('hide')}">${o.hidden ? EYE_OFF : EYE}</button></div>`);
   const ch = `<div class="lay${!selObj ? ' on' : ''}${P.charHidden ? ' off' : ''}" role="option" aria-selected="${!selObj}" data-id=""><i class="sw" style="background:#1f7a8c"></i><span>${t('character')}</span><button data-eye="" aria-label="${t('hide')}">${P.charHidden ? EYE_OFF : EYE}</button></div>`;
   // the character sits between the objects behind it and those in front
   const front = rows.filter((_, i) => is3() || L[L.length - 1 - i].z >= 0), back = rows.filter((_, i) => !is3() && L[L.length - 1 - i].z < 0);
-  el.innerHTML = front.join('') + (P.charGone || is3() ? '' : ch) + back.join('');
+  if (is3()) {
+    const allHid = L.length && L.every(o => o.hidden);
+    el.innerHTML = `<div class="coll" data-coll="1"><button class="tw" aria-expanded="${!collShut}">${collShut ? '▸' : '▾'}</button><span>📁 ${esc(t('collection'))}</span><button data-colleye="1" aria-label="${t('hide')}">${allHid ? EYE_OFF : EYE}</button></div>` + (collShut ? '' : rows.map(r => r.replace('class="lay', 'class="lay in')).join(''));
+  } else el.innerHTML = front.join('') + (P.charGone ? '' : ch) + back.join('');
   const o = curObj(), i = o ? P.objects.indexOf(o) : -1;
   $('objUp').disabled = !o || i === P.objects.length - 1; $('objDown').disabled = !o || i === 0; $('objDel').disabled = !o; $('objDup').disabled = !o;
 }
+var collShut = false;
 $('layers').addEventListener('click', e => {
+  if (e.target.closest('.tw')) { collShut = !collShut; renderLayers(); return; }
+  if (e.target.closest('[data-colleye]')) { snapshot(); const L = vis(), hid = L.every(o => o.hidden); L.forEach(o => o.hidden = !hid); changed(); return; }
   const eye = e.target.closest('button[data-eye]');
   if (eye) { snapshot(); const id = eye.dataset.eye; if (!id) P.charHidden = !P.charHidden; else { const o = P.objects.find(x => x.id === id); o.hidden = !o.hidden; } changed(); return; }
   const row = e.target.closest('.lay'); if (!row) return;
@@ -1258,6 +1267,88 @@ function sendChat() {
   if (rep.play) { frame = rep.from || 0; play(); }
 }
 
+// small talk: greetings, thanks, questions about the AI. They never change the scene.
+const TALK = [
+  ['greet', /^(siema(nko|no|ka)?|siemka|elo( elo)?|eluwina|hej(ka|o)?|hejo|czesc|czolem|witaj(cie)?|witam|dzien dobry|dobry (wieczor|dzien)|yo+|hi+|hello+|hey+|heya|sup|wa+s+up|whats up|howdy|good (morning|evening|afternoon)|bonjour|bonsoir|salut|coucou|hallo+|moin( moin)?|servus|guten (tag|morgen|abend)|gruss (gott|dich)|hallochen|na du)$/],
+  ['how', /^(jak (sie )?masz|jak tam|co tam|co slychac|co u ciebie|jak leci|how are you|how( a)?re u|how is it going|hows it going|ca va|comment (ca va|vas tu|allez vous)|tu vas bien|wie gehts|wie geht( es)?( dir)?|alles (gut|klar))$/],
+  ['thanks', /^((wielkie |super |dzieki |no )?(dzieki|dziekuje|dzienki|dziena|dzieks|thx|thanks|thank you|thank u|ty|merci( beaucoup)?|danke( schon| sehr)?|vielen dank)( bardzo| wielkie| a lot| so much)?)$/],
+  ['bye', /^(nara|narka|na razie|pa|papa|pa pa|do (widzenia|zobaczenia)|dobranoc|bye( bye)?|goodbye|cya|see (you|ya)|good night|au revoir|a plus|bonne nuit|tschuss|tschau|ciao|bis (dann|bald|spater)|gute nacht)$/],
+  ['who', /^(kim jestes|kto (ty|to) jest|kim ty jestes|kto ty|co to jest|who are you|what are you|qui es tu|tu es qui|wer bist du|was bist du)$/],
+  ['ok', /^(ok(ej|ay|i)?|k|spoko|git|fajn(e|ie)|super|ekstra|dobra|dobrze|nice|cool|great|awesome|perfect|d accord|parfait|genial|cool|gut|toll|klasse|prima|xd+|haha+|hah|lol|lmao|mdr|ptdr|hihi)$/]
+];
+function smallTalk(n) {
+  const s = n.replace(/[^a-z0-9 ]+/g, ' ').replace(/\b(bro|brat|ziom(ek|ie)?|mordo|byku|stary|dude|man|mec|mon ami|alter|digga|ai|bot|animator)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return n.trim() ? null : t('chatEx');
+  for (const [k, re] of TALK) if (re.test(s)) { const v = t('talk.' + k).split('|'); return v[Math.floor(Math.random() * v.length)] + (k === 'ok' || k === 'bye' ? '' : ' ' + t('chatEx')); }
+  return null;
+}
+// ---- the chat thinks before it acts: it checks the AI's plan against the words of the message ----
+const VOC = () => window.AnimatorChatVocab || { obj: {}, bg: {}, mot: {} };
+const vStem = w => w.length <= 5 ? w.slice(0, 4) : w.slice(0, w.length - 1);
+function vHits(n, table) {            // words of the text that belong to the table: [{ks, i, w}] in text order
+  const ws = n.split(/[^a-z0-9]+/).filter(Boolean), out = [];
+  ws.forEach((x, i) => { const ks = []; for (const k in table) if (table[k].some(w => w.length <= 3 ? x === w : x.startsWith(vStem(w)))) ks.push(k); if (ks.length) out.push({ k: ks[0], ks, i, w: x }); });
+  return out;
+}
+function nameFind(n) {               // objects named in the words (no guessing by the AI)
+  const ws = n.split(/[^a-z0-9]+/).filter(w => w.length > 2), kinds = new Set(vHits(n, VOC().obj).flatMap(h => h.ks));
+  return objs2().filter(o => kinds.has(o.kind) || ws.some(w => [o.name, t('kind.' + o.kind), o.kind, o.text].filter(Boolean).map(stem).filter(s => s.length > 2).includes(stem(w))));
+}
+const NEG = /(^|\s)(bez|nie|juz nie|niech nie|usun|wylacz|without|no|no more|not|dont|do not|stop|remove|sans|pas de|plus de|enleve|ohne|kein|keine|keinen|nicht|entferne)\s+/;
+// "bez bujania", "piłka bez odbijania", "no spinning", "ohne Schaukeln": take a motion away again
+function chatNegate(text, n) {
+  const m = n.match(NEG); if (!m) return null;
+  const before = n.slice(0, m.index), rest = n.slice(m.index + m[0].length), hits = vHits(rest, VOC().mot), mot = [...new Set(hits.flatMap(h => h.ks))], said = [...new Set(hits.map(h => h.k))];
+  if (!mot.length) return null;
+  const named = nameFind(before + ' ' + rest);
+  let objs = named.length ? named : [P.objects.find(o => o.id === chatRef && !o.d3) || (curObj() && !curObj().d3 ? curObj() : null)].filter(Boolean);
+  if (!objs.length) { const withM = objs2().filter(o => o.mrec?.list.some(x => mot.includes(x.type))); if (withM.length === 1) objs = withM; }
+  if (!objs.length) return { t: t('chatWhich', { m: said.map(motLabel).join(', ') }), bad: true };
+  const O = OB(); snapshot(); const done = [], gone = new Set();
+  for (const o of objs) {
+    const list = o.mrec?.list || [];
+    if (o.mrec) {
+      const keep = list.filter(x => !mot.includes(x.type));
+      o.tracks = {}; Object.assign(o.base, o.mrec.base);
+      let fr = o.mrec.start; for (const x of keep) fr = O.applyMotion(o, x.type, { start: fr, fps: P.fps || 12, width: P.width, ctx, speed: x.speed, dir: x.dir, times: x.times });
+      o.mrec.list = keep; if (keep.length !== list.length) { done.push(o); list.forEach(x => mot.includes(x.type) && gone.add(x.type)); }
+    } else {   // no record: drop the properties that motion moves
+      const PR = { swing: ['rot'], spin: ['rot'], shake: ['x', 'rot'], bounce: ['y', 'sx', 'sy'], jump: ['y'], fall: ['y'], float: ['y'], fly: ['x', 'y'], move: ['x'], roll: ['x', 'rot'], orbit: ['x', 'y'], grow: ['sx', 'sy'], shrink: ['sx', 'sy'], pulse: ['sx', 'sy'], fade_in: ['op'], fade_out: ['op'] };
+      for (const k of mot) for (const p of PR[k] || ['x', 'y', 'rot', 'sx', 'sy']) if (o.tracks?.[p]) { o.base[p] = O.stateAt(o, 0)[p]; delete o.tracks[p]; done.push(o); gone.add(k); }
+    }
+  }
+  if (!done.length) { undoS.pop(); return { t: t('chatNoSuch', { m: said.map(motLabel).join(', '), l: objs.map(objLabel).join(', ') }) }; }
+  done.forEach(refig); chatRef = done[done.length - 1].id; changed(true);
+  return { t: t('chatPlan') + ' ' + t('chatRemoved', { m: [...gone].map(motLabel).join(', '), l: [...new Set(done)].map(objLabel).join(', ') }), play: true };
+}
+// keep only what the message really asks for; add what the AI missed
+function checkPlan(sc, text, n) {
+  const V = VOC(), dropped = [], objH = vHits(n, V.obj), motH = vHits(n, V.mot), said = new Set(objH.flatMap(h => h.ks));
+  sc.objects = (sc.objects || []).filter(d => {
+    if (d.kind === 'thing' && d.name) { const nm = aiNorm(d.name); if (Object.values(V.mot).some(ws => ws.some(w => w.length >= 4 && nm.startsWith(w)))) { dropped.push(d.name); return false; } }
+    if (d.kind === 'thing' || (d.kind === 'character' && !said.size)) return true;
+    if (said.has(d.kind) || !V.obj[d.kind]) return true;
+    dropped.push(t('kind.' + d.kind)); return false;
+  });
+  const motSaid = new Set(motH.flatMap(h => h.ks));
+  for (const d of sc.objects) d.motions = (d.motions || []).filter(m => { if (motSaid.has(m.type) || !V.mot[m.type] || m.target || m.to) return true; dropped.push(motLabel(m.type)); return false; });
+  if (sc.objects.length === 1) {   // one object: every motion word belongs to it, in the order written
+    const d = sc.objects[0], HUM = ['walk', 'run', 'wave', 'kick', 'punch', 'squat', 'bow', 'cheer', 'dance', 'idle'];
+    for (const h of motH) {
+      if (h.ks.some(k => d.motions.some(m => m.type === k))) continue;
+      const k = h.ks.find(k => d.kind === 'character' || d.kind === 'thing' || !HUM.includes(k)); if (k) d.motions.push({ type: k });
+    }
+    const pos = k => { const h = motH.find(h => h.ks.includes(k)); return h ? h.i : 99; };
+    d.motions.sort((a, b) => pos(a.type) - pos(b.type));
+  }
+  // the words of a text: "napis kermurek", "text 'Hello'"
+  for (const d of sc.objects) if (d.kind === 'text' && !d.text) {
+    const q = text.match(/["„“'«»]([^"„“'«»]+)["”“'«»]/); if (q) { d.text = q[1].trim(); continue; }
+    const raw = text.split(/\s+/), ws = n.split(/\s+/), ti = ws.findIndex(w => (V.obj.text || []).some(x => w.replace(/[^a-z]/g, '') === x));
+    if (ti >= 0) { const used = new Set([...objH, ...motH].map(h => h.w)); const pick = []; for (let i = ti + 1; i < ws.length && pick.length < 4; i++) { const w = ws[i].replace(/[^a-z0-9]/g, ''); if (!w || used.has(w) || /^(sie|się|ktory|ktora|i|and|et|und|z|na|w)$/.test(w)) break; pick.push(raw[i].replace(/[.,!?;:]+$/, '')); } if (pick.length) d.text = pick.join(' '); }
+  }
+  return dropped;
+}
 // words the chat understands by itself (all four languages, written without accents)
 const CW = {
   clear: /^(wyczysc( wszystko| scene)?|nowa scena|od nowa|zacznij od nowa|usun wszystko|skasuj wszystko|clear( all| everything| the scene)?|new scene|start over|reset|delete everything|remove everything|efface( tout)?|nouvelle scene|recommence|supprime tout|leeren|alles (loschen|leeren)|losche alles|neue szene|von vorne)\b[\s,.:;!-]*/,
@@ -1286,7 +1377,7 @@ function chatColor(n) {
   return null;
 }
 const stem = w => aiNorm(w).replace(/[^a-z]/g, '').slice(0, 4);
-const objLabel = o => (o.emoji ? o.emoji + ' ' : '') + (o.name || t('kind.' + o.kind));
+const objLabel = o => (o.emoji ? o.emoji + ' ' : '') + (o.name || t('kind.' + o.kind)) + (o.kind === 'text' && o.text ? ' „' + o.text + '”' : '');
 function motLabel(m) { for (const k of ['act.', 'mot.', 'move.']) { const s = t(k + m); if (s !== k + m) return s.toLowerCase(); } return m.replace('_', ' '); }
 // objects of the scene that the words point at
 function chatFind(text) {
@@ -1311,6 +1402,7 @@ function retimeAll(k) {
 }
 function chatReply(text) {
   let n = aiNorm(text).trim();
+  const talk = smallTalk(n); if (talk) return { t: talk };
   if (CW.help.test(n)) return { t: t('chatHelp') };
   if (CW.undo.test(n)) { if (!undoS.length) return { t: t('chatNoUndo') }; restore(undoS, redoS); return { t: t('chatUndo') }; }
   if (CW.redo.test(n)) { if (!redoS.length) return { t: t('chatNoRedo') }; restore(redoS, undoS); return { t: t('chatRedo') }; }
@@ -1332,10 +1424,11 @@ function chatReply(text) {
     const f = chatFind(text.slice(dm[0].length) || text);
     if (!f.objs.length && !f.char) return { t: t('chatNotFound'), bad: true };
     snapshot(); const gone = new Set(f.objs);
+    for (const o of [...gone]) if (o.fig) OB().descendants(o).forEach(id => { const x = P.objects.find(q => q.id === id); if (x) gone.add(x); });
     P.objects = P.objects.filter(o => !gone.has(o)); for (const o of P.objects) if ([...gone].some(g => g.id === o.parent)) o.parent = null;
     if (f.char) { P.charHidden = P.charGone = true; P.keys = []; }
     if (selObj && !curObj()) selObj = null; chatRef = null; changed(true);
-    return { t: t('chatDeleted', { l: [...f.objs.map(objLabel), ...(f.char ? [t('character')] : [])].join(', ') }) };
+    return { t: t('chatDeleted', { l: [...f.objs.filter(o => !o.figPart).map(objLabel), ...(f.char ? [t('character')] : [])].join(', ') }) };
   }
   const sm = n.match(CW.stop);
   if (sm) {
@@ -1352,15 +1445,21 @@ function chatReply(text) {
     if (!f.objs.length && curObj() && !curObj().d3) f = { objs: [curObj()] };
     if (f.objs.length) {
     snapshot();
-    for (const o of f.objs) { o.color = col; if (o.kind === 'sketch') o.strokes.forEach(s => { s.color = col; if (s.fill) s.fill = col; }); }
+    for (const o of f.objs) {
+      const fig = o.fig ? o : o.figPart ? P.objects.find(x => x.id === o.parent) : null;
+      if (fig) { const main = fig.figMain || (fig.figMain = fig.strokes[0]?.fill); for (const x of [fig, ...P.objects.filter(q => q.parent === fig.id)]) { x.strokes.forEach(s => { if (s.fill === main) s.fill = col; }); if (x.color === main) x.color = col; } fig.figMain = col; continue; }
+      o.color = col; if (o.kind === 'sketch') o.strokes.forEach(s => { s.color = col; if (s.fill) s.fill = col; });
+    }
     chatRef = f.objs[f.objs.length - 1].id; changed(true);
     return { t: t('chatColor', { l: f.objs.map(objLabel).join(', ') }) };
     }
   }
-  // anything else goes to the trained scene AI
+  const neg = chatNegate(text, n); if (neg) return neg;
+  // anything else goes to the trained scene AI, then the plan is checked against the message
   const seq = CW.then.test(n);
-  const sc = readScene(text);
-  if (!sc.objects?.length && !sc.background) return { t: sc.unknown?.length ? t('aiUnknown', { w: sc.unknown.join(', ') }) + ' ' + t('aiNone2') : t('aiNone2'), bad: true };
+  const sc = readScene(text), dropped = checkPlan(sc, text, n);
+  if (!sc.objects?.length && !sc.background && dropped.length) return { t: t('chatNotUnd') + ' ' + t('chatEx'), bad: true };
+  if (!sc.objects?.length && !sc.background) return { t: (sc.unknown?.length ? t('aiUnknown', { w: sc.unknown.join(', ') }) + ' ' : '') + t('chatNotUnd') + ' ' + t('chatEx'), bad: true };
   const empty = !objs2().length && P.charGone && !P.keys.length;
   const at = empty ? 0 : seq ? P.length : 0;
   // things already in the scene get the new motions instead of a second copy ("the cow jumps now")
@@ -1370,7 +1469,7 @@ function chatReply(text) {
     sc.objects = sc.objects.filter(d => {
       if (d.kind === 'character' || d.count > 1 || !(d.motions || []).length) return true;
       if ((d.motions || []).some(m => m.target || m.to || O.REL.includes(m.type))) return true;
-      const f = chatFind(d.name || t('kind.' + d.kind)); const o = f.objs.find(x => !taken.has(x) && (x.kind === d.kind || (d.kind === 'thing' && x.kind === 'thing')));
+      const f = chatFind(d.name || t('kind.' + d.kind)); const o = f.objs.find(x => !taken.has(x) && !x.figPart && (x.kind === d.kind || (d.kind === 'thing' && (x.kind === 'thing' || x.fig))));
       if (!o) return true;
       taken.add(o); changedL.push({ o, d }); return false;
     });
@@ -1379,6 +1478,7 @@ function chatReply(text) {
       if (!seq) { Object.assign(o.base, O.stateAt(o, 0)); o.tracks = {}; }
       if (d.color) o.color = d.color;
       let f = at;
+      o.mrec = { base: { ...o.base }, start: at, list: (seq && o.mrec ? o.mrec.list : []).concat(d.motions.map(m => ({ ...m }))) }; if (seq && o.mrec.list.length > d.motions.length) o.mrec.start = 0;
       for (const m of d.motions) {
         if (!(O.MOTIONS.includes(m.type) || O.ACTS.includes(m.type))) continue;
         f = O.applyMotion(o, m.type, { start: f, fps: P.fps || 12, width: P.width, ctx, speed: m.speed, dir: m.dir, times: m.times, height: m.height === 'high' ? 210 : m.height === 'low' ? 70 : undefined });
@@ -1386,6 +1486,7 @@ function chatReply(text) {
       startEnd.push(f); chatRef = o.id;
     }
     if (changedL.length) P.length = Math.min(600, Math.max(P.length, ...startEnd.map(f => f + Math.round((P.fps || 12) / 2))));
+    for (const { o } of changedL) refig(o);
   }
   let r = null;
   if (sc.objects.length || sc.background) {
@@ -1401,7 +1502,9 @@ function chatReply(text) {
   if (sc.background) parts.push(t('chatBg', { l: sc.background.kind && sc.background.kind !== 'color' ? t('bg.' + sc.background.kind) : sc.background.color || '' }));
   if (r?.objs?.length) chatRef = r.objs[r.objs.length - 1].o.id;
   if (sc.unknown?.length) parts.push(t('aiUnknown', { w: sc.unknown.slice(0, 6).join(', ') }));
-  return { t: parts.join(' ') || t('chatDone'), play: true, from: at };
+  if (r?.cantDraw?.length) parts.push(t('chatCantDraw', { l: r.cantDraw.join(', ') }));
+  if (dropped.length) parts.push(t('chatSkipped', { l: [...new Set(dropped)].join(', ') }));
+  return { t: t('chatPlan') + ' ' + (parts.join(' ') || t('chatDone')), play: true, from: at };
 }
 
 function readScene(text) {
@@ -1482,6 +1585,16 @@ function planV2(built, ids, start, fps) {
   return end;
   function opt2(m, f) { return { start: f, fps, width: P.width, ctx, speed: m.speed, dir: m.dir, times: m.times, height: m.height === 'high' ? 210 : m.height === 'low' ? 70 : undefined }; }
 }
+// a line drawing from the AI model ({w,h,strokes:[[xs],[ys]]}) becomes an editable Grease Pencil drawing
+function refig(o) {        // a figure's legs, wings and tail follow its new motion
+  if (!o?.fig || !window.AnimFigures) return;
+  window.AnimFigures.animate(o, P.objects.filter(x => x.parent === o.id && x.figPart), P.length, P.fps || 12, OB());
+}
+function drawingToSketch(o, dr, color) {
+  const k = (o.w || 110) / Math.max(dr.w || 256, dr.h || 256), cx = (dr.w || 256) / 2, cy = (dr.h || 256) / 2;
+  o.kind = 'sketch'; o.emoji = null;
+  o.strokes = dr.strokes.map(([xs, ys]) => ({ pts: xs.map((x, i) => [Math.round((x - cx) * k * 10) / 10, Math.round((ys[i] - cy) * k * 10) / 10]), color: color || '#2b2d42', w: 4, smooth: true, closed: false, fill: null }));
+}
 function buildScene(sc, add, at) {
   const O = OB(), ai = window.Animator.ai, before = JSON.stringify(P);
   snapshot();
@@ -1508,7 +1621,7 @@ function buildScene(sc, add, at) {
       sortKeys(); P.fps = g.fps; end = Math.max(end, g.length);
     }
   }
-  const fps = P.fps || 12, list = [], built = [], ids = {};
+  const fps = P.fps || 12, list = [], built = [], ids = {}, cantDraw = new Set();
   for (const d of others) for (let c = 0; c < Math.min(10, d.count || 1); c++) list.push([d, c]);
   list.forEach(([d, c], i) => {
     const kind = O.KINDS.includes(d.kind) || d.kind === 'thing' ? d.kind : 'ball';
@@ -1516,6 +1629,11 @@ function buildScene(sc, add, at) {
     const x = Math.round(P.width * (i + 1 + (chars.length ? 0.6 : 0)) / (list.length + 1 + (chars.length ? 0.6 : 0)));
     const o = O.make(kind, { x, y: 200, size, color: d.color, text: kind === 'thing' ? d.name : d.text });
     if (kind === 'thing') { o.emoji = d.emoji || null; o.name = d.name || ''; if (!d.color) o.color = '#9775fa'; }
+    let rig = null;
+    if (kind === 'thing') {   // the AI draws it: a figure from parts, else a drawing from the AI model, else a labelled shape
+      rig = window.AnimFigures?.rig(o, () => O.make('sketch', {}), p => t('part.' + p)) || null;
+      if (!rig) { let dr = d.drawing; try { dr = dr || window.AnimatorSceneAI?.draw?.(d.name, i); } catch {} if (dr?.strokes?.length) drawingToSketch(o, dr, d.color); else { o.emoji = null; cantDraw.add(d.name); } }
+    }
     if (kind !== 'thing') o.name = '';
     const mt = (d.motions || []).filter(m => O.MOTIONS.includes(m.type) || O.REL.includes(m.type) || (kind === 'thing' && O.ACTS.includes(m.type))).map(m => ({ ...m }));
     const drops = mt.some(m => m.type === 'bounce' || m.type === 'fall');
@@ -1523,7 +1641,9 @@ function buildScene(sc, add, at) {
     else if (drops) o.base.y = 90;
     else if (kind === 'fish') o.base.y = 240;
     else if (kind === 'text') o.base.y = 110;
-    else o.base.y = O.FLOOR - O.half(o, ctx)[1];
+    else if (o.figKind === 'fly') o.base.y = 120 + (i % 3) * 30;
+    else if (o.figKind === 'swim') o.base.y = 250;
+    else o.base.y = O.FLOOR - (o.figFeet ?? O.half(o, ctx)[1]);
     if (kind === 'sun' || kind === 'cloud' || kind === 'tree') o.z = -1;
     if (kind === 'car' && !mt.length) mt.push({ type: 'move', dir: 'right' });
     if (kind === 'ball' && !mt.length) mt.push({ type: 'bounce' });
@@ -1533,9 +1653,10 @@ function buildScene(sc, add, at) {
     if (dir === 'right') o.base.x = Math.round(P.width * 0.15 + c * 20); else if (dir === 'left') o.base.x = Math.round(P.width * 0.85 - c * 20);
     if (kind === 'car' || kind === 'fish') o.base.sx = dir === 'left' ? -1 : 1;
     if (kind === 'thing' && o.emoji && dir === 'right') o.base.sx = -1;   // emoji animals face left: turn them to walk right
+    if (o.fig && dir === 'left') o.base.sx = -1;   // our figures face right
     if (c && !SKY.includes(kind) && !GROUND.includes(kind)) o.base.y += (c % 2 ? 1 : -1) * Math.ceil(c / 2) * 45;
     if (dir === 'right') o.base.x -= c * 40; else if (dir === 'left') o.base.x += c * 40;
-    P.objects.push(o); built.push({ o, d, c, mt });
+    P.objects.push(...(rig?.before || []), o, ...(rig?.after || [])); built.push({ o, d, c, mt, parts: rig ? [...rig.before, ...rig.after] : null });
     if (d.id && !c) ids[d.id] = o;
   });
   for (const d of chars) if (d.id) ids[d.id] = 'char';
@@ -1543,6 +1664,7 @@ function buildScene(sc, add, at) {
   if (!v2) {
     for (const { o, c, mt } of built) {
       let f = start + c * Math.round(fps * 0.25);
+      o.mrec = { base: { ...o.base }, start: f, list: mt.map(m => ({ ...m })) };
       for (const m of mt) f = O.applyMotion(o, m.type, opt(m, f));
       end = Math.max(end, f);
     }
@@ -1550,9 +1672,10 @@ function buildScene(sc, add, at) {
   const len = Math.max(end + Math.round(fps * 0.5), start + fps * 2, add ? P.length : 0);
   if (len > 600) { P = fixProject(JSON.parse(before)); undoS.pop(); return 'long'; }
   P.length = len; frame = start;
-  selObj = P.objects.length && !chars.length ? P.objects[P.objects.length - 1].id : null;
+  for (const b of built) if (b.parts) window.AnimFigures.animate(b.o, b.parts, len, fps, O);
+  selObj = built.length && !chars.length ? built[built.length - 1].o.id : null;
   changed(true);
-  return { objs: built.filter(b => !b.c).map(b => ({ o: b.o, mt: b.mt, n: built.filter(x => x.d === b.d).length })), chars: chars.length };
+  return { objs: built.filter(b => !b.c).map(b => ({ o: b.o, mt: b.mt, n: built.filter(x => x.d === b.d).length })), chars: chars.length, cantDraw: [...cantDraw] };
 }
 
 let toastT;
@@ -1673,7 +1796,7 @@ function setMode(m) {
   if (is3()) { const on = m === 'edit' && !!v3?.setEdit(true); if (m === 'edit' && !on) { toast(t('editNeedsMesh')); m = 'object'; } if (m !== 'edit' && v3?.editing) v3.setEdit(false); }
   else if (m === 'edit' && !editable(curObj())) { toast(t('editNeedsDrawing')); m = 'object'; }
   emode = m; sketch = null; editPt = null; eraseCur = null;
-  document.body.dataset.mode = m; $('modeSel').value = m; if (nOn) renderN();
+  document.body.dataset.mode = m; $('modeSel').value = m; if (nOn) renderN(); if (typeof updateStatus === 'function') try { updateStatus(); } catch {}
   setTool(DEF_TOOL[m]);
 }
 $('modeSel').addEventListener('change', e => { setMode(e.target.value); e.target.blur(); });
@@ -1963,7 +2086,7 @@ const MENUS = {
   mView: () => [
     { l: t('mFit'), k: 'Home', a: resetView }, { l: t('zIn'), k: 'Wheel', a: () => $('zIn').click() }, { l: t('zOut'), a: () => $('zOut').click() },
     '-', { l: t('mCurves'), k: 'Tab', a: () => $('dsMode').click() }, { l: t('mOnion'), a: () => $('onion').click() },
-    { l: t('wsAnim'), a: () => setWs(!document.body.classList.contains('ws-anim')) }, { l: t('nSidebar'), k: 'N', a: () => toggleN() }]
+    { l: t('wsAnim'), a: () => setWs(!document.body.classList.contains('ws-anim')) }, { l: t('nSidebar'), k: 'N', a: () => toggleN() }, '-', { l: t('renderT'), k: 'F12', a: renderImage }, ...(is3() ? [{ l: t('shading'), k: 'Z', a: shadingMenu }] : [])]
 };
 for (const id in MENUS) {
   const b = $(id);
@@ -2179,6 +2302,38 @@ function nChange(e) {
   if (id.startsWith('nd_')) { const i = +id.slice(3), d = v3?.dims(o); if (d && d[i] > 1e-6) OB().setProp(o, ['sx', 'sy', 'sz'][i], frame, nf(v / d[i])); }
   changed();
 }
+
+// ---- stage 5: viewport shading, F12 render, status bar, auto keying ----
+const SHADES = ['wire', 'solid', 'material', 'rendered'];
+function setShading(m) { if (!v3) return; v3.shading = m; for (const s of SHADES) $('sh_' + s).setAttribute('aria-pressed', s === m); }
+for (const s of SHADES) $('sh_' + s).onclick = () => setShading(s);
+function shadingMenu() { const r = $('stage').getBoundingClientRect(); openMenu(scrMouse.x || r.left + r.width / 2, scrMouse.y || r.top + r.height / 2, [{ h: t('shading') }, ...SHADES.map(s => ({ l: t('sh.' + s), a: () => setShading(s) }))]); }
+// F12: render the current frame through the camera, like Blender's Render Image
+function renderImage() {
+  stop();
+  const w = P.width * 2, h = P.height * 2, c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  if (is3() && v3) g.drawImage(v3.renderTo(frame, w, h), 0, 0, w, h);
+  else { g.scale(2, 2); drawScene(g, P, poseAt(P, frame), { frame }); }
+  sheet(t('renderT'), []);
+  $('shBody').innerHTML = `<div style="display:flex;flex-direction:column;gap:8px;width:100%"><img id="rImg" alt="${esc(t('renderT'))}" style="width:100%;border-radius:4px;background:#000" src="${c.toDataURL('image/png')}"><div class="row" style="margin-top:8px"><span class="note">${w} × ${h} · ${t('rFrame')} ${frame + 1}</span><span class="sp" style="flex:1"></span><button id="rSave" class="pri">${esc(t('renderSave'))}</button></div></div>`;
+  $('rSave').onclick = () => c.toBlob(b => offer(`${(P.name || 'render').replace(/[^\w-]+/g, '_')}-${frame + 1}.png`, b));
+}
+// status bar (bottom of the window): what the mouse does now, and scene statistics
+function updateStatus() { try { updateStatus0(); } catch {} }
+function updateStatus0() {
+  const el = $('status'); if (!el) return;
+  const hints = { object: 'stObj', edit: 'stEdit', draw: 'stDraw', sculpt: 'stSculpt' };
+  let right = '';
+  if (is3() && v3) { const s = v3.stats(); right = (emode === 'edit' ? `${t('stVerts')} ${s.sv}/${s.ev}` : `${t('stVerts')} ${s.v.toLocaleString()} · ${t('stFaces')} ${s.f.toLocaleString()}`) + ' · '; }
+  const objs = vis(); right += `${t('stObjects')} ${curObj() ? 1 : 0}/${objs.length} · Animator ${window.ANIMATOR_VERSION || ''}`;
+  el.innerHTML = `<span>${esc(t(hints[emode] || 'stObj'))}</span><span class="sp"></span><span>${esc(right)}</span>`;
+}
+// auto keying (the record button in the timeline): every change you make becomes a key on this frame
+{ const O = window.AnimObjects, raw = O.setProp; O.setProp = (o, p, f, v, force) => raw(o, p, f, v, force || !!P?.autoKey); }
+$('autoKey').onclick = () => { P.autoKey = !P.autoKey; $('autoKey').setAttribute('aria-pressed', !!P.autoKey); };
+$('endF').addEventListener('change', e => { snapshot(); P.length = Math.max(2, Math.min(600, Math.round(+e.target.value || P.length))); if (frame >= P.length) frame = P.length - 1; changed(true); e.target.blur(); });
+let scrMouse = { x: 0, y: 0 }; addEventListener('pointermove', e => { scrMouse = { x: e.clientX, y: e.clientY }; }, { passive: true });
 
 // ---- plugin API for the self-trained in-betweener (step 4) ----
 window.Animator = {
