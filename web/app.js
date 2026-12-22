@@ -1621,7 +1621,7 @@ function buildScene(sc, add, at) {
       sortKeys(); P.fps = g.fps; end = Math.max(end, g.length);
     }
   }
-  const fps = P.fps || 12, list = [], built = [], ids = {}, cantDraw = new Set();
+  const fps = P.fps || 12, list = [], built = [], ids = {}, cantDraw = new Set(), walkers = {};
   for (const d of others) for (let c = 0; c < Math.min(10, d.count || 1); c++) list.push([d, c]);
   list.forEach(([d, c], i) => {
     const kind = O.KINDS.includes(d.kind) || d.kind === 'thing' ? d.kind : 'ball';
@@ -1654,6 +1654,7 @@ function buildScene(sc, add, at) {
     if (kind === 'car' || kind === 'fish') o.base.sx = dir === 'left' ? -1 : 1;
     if (kind === 'thing' && o.emoji && dir === 'right') o.base.sx = -1;   // emoji animals face left: turn them to walk right
     if (o.fig && dir === 'left') o.base.sx = -1;   // our figures face right
+    if (o.figKind === 'walk' && dir) { const nth = walkers[dir] = (walkers[dir] || 0) + 1; if (nth > 1) { o.base.y += (nth - 1) * 26; o.base.x += (dir === 'right' ? -1 : 1) * (nth - 1) * 70; } }   // animals walking the same way go one behind another
     if (c && !SKY.includes(kind) && !GROUND.includes(kind)) o.base.y += (c % 2 ? 1 : -1) * Math.ceil(c / 2) * 45;
     if (dir === 'right') o.base.x -= c * 40; else if (dir === 'left') o.base.x += c * 40;
     P.objects.push(...(rig?.before || []), o, ...(rig?.after || [])); built.push({ o, d, c, mt, parts: rig ? [...rig.before, ...rig.after] : null });
